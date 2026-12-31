@@ -22,6 +22,7 @@ const VOICE_FILES = {
   victory: './audio/victory.mp3',
   gameover: './audio/gameover.mp3',
   sound_on: './audio/sound_on.mp3',
+  guide_me_kieu: './audio/guide_me_kieu.mp3',
 };
 
 let audioCtx = null;

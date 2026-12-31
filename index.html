@@ -86,6 +86,9 @@
 
         <!-- Right: Utility Buttons -->
         <div class="hud-actions">
+          <button id="btn-guide" class="icon-btn glass-panel btn-guide-hud" type="button" title="Mẹ Kiều hướng dẫn chơi">
+            ❓
+          </button>
           <button id="btn-sound" class="icon-btn glass-panel" type="button" title="Bật/Tắt âm thanh & giọng Hoài My">
             🔊
           </button>
@@ -205,6 +208,9 @@
             <button id="btn-start" class="cta-btn cta-primary" type="button">
               👊 BẮT ĐẦU CHIẾN ĐẤU
             </button>
+            <button id="btn-open-guide" class="cta-btn cta-guide" type="button">
+              💗 MẸ KIỀU HƯỚNG DẪN
+            </button>
             <button id="btn-endless" class="cta-btn cta-purple hidden" type="button">
               🔥 CHẾ ĐỘ VÔ TẬN
             </button>
@@ -212,6 +218,68 @@
 
           <div class="ov-tip">
             📱 Mẹo đặt icon ngoài màn hình: Mở Safari → <strong>Chia sẻ</strong> → <strong>Thêm vào MH chính</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visual Guide Modal (Narrated by Hoai My voice as Me Kieu) -->
+      <div id="guide-modal" class="overlay hidden" style="z-index: 32;">
+        <div class="modal glass-panel guide-card">
+          <div class="ov-badge guide-badge">💗 MẸ KIỀU HƯỚNG DẪN BÉ CHƠI</div>
+          <h2 class="ov-title guide-title">CÁCH ĐIỀU KHIỂN</h2>
+
+          <div class="guide-grid">
+            <div class="guide-item">
+              <div class="guide-dot dot-joy">🕹️</div>
+              <div>
+                <strong>Kéo nút xanh trái</strong>
+                <span>Đi khắp đường phố</span>
+              </div>
+            </div>
+            <div class="guide-item">
+              <div class="guide-dot dot-punch">👊</div>
+              <div>
+                <strong>Nút xanh to</strong>
+                <span>Đấm liên hoàn</span>
+              </div>
+            </div>
+            <div class="guide-item">
+              <div class="guide-dot dot-heavy">⚡</div>
+              <div>
+                <strong>Nút màu cam</strong>
+                <span>Vỗ tay sấm sét</span>
+              </div>
+            </div>
+            <div class="guide-item">
+              <div class="guide-dot dot-jump">⬆️</div>
+              <div>
+                <strong>Nút xanh dương</strong>
+                <span>Nhảy né bom</span>
+              </div>
+            </div>
+            <div class="guide-item">
+              <div class="guide-dot dot-block">🛡️</div>
+              <div>
+                <strong>Giữ nút xám</strong>
+                <span>Đỡ đòn, tăng Nộ</span>
+              </div>
+            </div>
+            <div class="guide-item">
+              <div class="guide-dot dot-ult">💥</div>
+              <div>
+                <strong>Nút tím phát sáng</strong>
+                <span>HULK SMASH!</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="ov-buttons">
+            <button id="btn-guide-replay" class="cta-btn cta-guide" type="button">
+              🔊 NGHE LẠI MẸ KIỀU
+            </button>
+            <button id="btn-guide-close" class="cta-btn cta-primary" type="button">
+              👊 HIỂU RỒI, CHƠI THÔI!
+            </button>
           </div>
         </div>
       </div>

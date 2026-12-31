@@ -47,6 +47,11 @@ const stCombo = document.getElementById('st-combo');
 const btnStart = document.getElementById('btn-start');
 const btnEndless = document.getElementById('btn-endless');
 const btnSound = document.getElementById('btn-sound');
+const btnGuide = document.getElementById('btn-guide');
+const btnOpenGuide = document.getElementById('btn-open-guide');
+const guideModal = document.getElementById('guide-modal');
+const btnGuideReplay = document.getElementById('btn-guide-replay');
+const btnGuideClose = document.getElementById('btn-guide-close');
 const btnTouch = document.getElementById('btn-touch');
 const btnPause = document.getElementById('btn-pause');
 const btnRestart = document.getElementById('btn-restart');
@@ -89,10 +94,50 @@ btnSound.addEventListener('click', () => {
   if (on) playVoice('sound_on', true);
 });
 
+// Me Kieu Voiced Play Guide (HoaiMyNeural voice)
+let wasPlayingBeforeGuide = false;
+function openGuide() {
+  unlockAudio();
+  if (game.state === 'playing') {
+    wasPlayingBeforeGuide = true;
+    game.state = 'paused';
+    btnPause.textContent = '▶️';
+  } else {
+    wasPlayingBeforeGuide = false;
+  }
+  guideModal.classList.remove('hidden');
+  playVoice('guide_me_kieu', true);
+}
+
+function closeGuide() {
+  guideModal.classList.add('hidden');
+  if (wasPlayingBeforeGuide && game.state === 'paused') {
+    wasPlayingBeforeGuide = false;
+    game.state = 'playing';
+    btnPause.textContent = '⏸️';
+    playVoice('resume', true);
+  } else if (game.state === 'title') {
+    startNewGame(false);
+  }
+}
+
+btnGuide.addEventListener('click', openGuide);
+btnOpenGuide.addEventListener('click', openGuide);
+btnGuideReplay.addEventListener('click', () => {
+  unlockAudio();
+  playVoice('guide_me_kieu', true);
+});
+btnGuideClose.addEventListener('click', closeGuide);
+
 // On title screen, first tap anywhere greets the child with Ha My's voice
 let introSpoken = false;
 overlay.addEventListener('pointerdown', (e) => {
-  if (game.state === 'title' && !introSpoken && e.target !== btnStart && !btnStart.contains(e.target)) {
+  if (
+    game.state === 'title' &&
+    !introSpoken &&
+    e.target !== btnStart && !btnStart.contains(e.target) &&
+    e.target !== btnOpenGuide && !btnOpenGuide.contains(e.target)
+  ) {
     introSpoken = true;
     unlockAudio();
     playVoice('intro', true);
