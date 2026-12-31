@@ -86,6 +86,17 @@ btnSound.addEventListener('click', () => {
   unlockAudio();
   const on = toggleSound();
   btnSound.textContent = on ? '🔊' : '🔇';
+  if (on) playVoice('sound_on', true);
+});
+
+// On title screen, first tap anywhere greets the child with Ha My's voice
+let introSpoken = false;
+overlay.addEventListener('pointerdown', (e) => {
+  if (game.state === 'title' && !introSpoken && e.target !== btnStart && !btnStart.contains(e.target)) {
+    introSpoken = true;
+    unlockAudio();
+    playVoice('intro', true);
+  }
 });
 
 // Waves Configuration
@@ -124,6 +135,9 @@ const game = {
   maxCombo: 0,
   comboTimer: 0,
   comboVoiceSpoken: false,
+  rageFullSpoken: false,
+  lowHpSpoken: false,
+  lastClapVoice: 0,
   hitStop: 0,
   shake: 0,
   time: 0,
@@ -495,6 +509,9 @@ function startNewGame(endless = false) {
   game.combo = 0;
   game.comboTimer = 0;
   game.comboVoiceSpoken = false;
+  game.rageFullSpoken = false;
+  game.lowHpSpoken = false;
+  game.lastClapVoice = 0;
   game.hitStop = 0;
   game.shake = 0;
   game.hulk = spawnHulk();
@@ -531,10 +548,16 @@ function beginWave(idx, speakStart = false) {
   showBanner(waveDef.title, waveDef.sub, 2.7);
   SFX.wave();
 
-  if (speakStart) {
+  if (speakStart || idx === 0) {
     playVoice('start', true);
+  } else if (idx === 1) {
+    playVoice('wave2', true);
+  } else if (idx === 2) {
+    playVoice('wave3', true);
   } else if (waveDef.enemies.includes('boss')) {
     playVoice('boss', true);
+  } else {
+    playVoice('wave_endless', true);
   }
 }
 
@@ -542,6 +565,7 @@ function togglePause() {
   if (game.state === 'playing') {
     game.state = 'paused';
     btnPause.textContent = '▶️';
+    playVoice('pause', true);
     showOverlay(
       'TẠM DỪNG',
       'NGHỈ LẤY SỨC',
@@ -553,6 +577,7 @@ function togglePause() {
   } else if (game.state === 'paused') {
     game.state = 'playing';
     btnPause.textContent = '⏸️';
+    playVoice('resume', true);
     hideOverlay();
   }
 }
@@ -616,6 +641,10 @@ function triggerHeavy() {
   h.comboStep = 0;
 
   SFX.thunderclap();
+  if (game.time - game.lastClapVoice > 5.5) {
+    game.lastClapVoice = game.time;
+    playVoice('clap', false);
+  }
   const fx = h.x + Math.sin(h.facingAngle) * 1.9;
   const fz = h.z + Math.cos(h.facingAngle) * 1.9;
   addShockwave(fx, fz, 5.2, '#86efac');
@@ -637,6 +666,7 @@ function triggerUlt() {
   if (!h || h.rage < h.maxRage || h.state === 'ult') return;
 
   h.rage = 0;
+  game.rageFullSpoken = false;
   h.state = 'ult';
   h.ultPhase = 0;
   h.stateTimer = 0.85;
@@ -666,7 +696,12 @@ function damageEnemy(enemy, dmg, knockX, knockZ, knockY, isHeavy, label) {
   }
 
   const h = game.hulk;
+  const wasFull = h.rage >= h.maxRage;
   h.rage = Math.min(h.maxRage, h.rage + (isHeavy ? 12 : 7.5));
+  if (!wasFull && h.rage >= h.maxRage && !game.rageFullSpoken) {
+    game.rageFullSpoken = true;
+    playVoice('rage_full', true);
+  }
 
   game.hitStop = isHeavy ? 0.06 : 0.028;
   game.shake = Math.max(game.shake, isHeavy ? 0.55 : 0.22);
@@ -732,7 +767,12 @@ function damageHulk(dmg, fromX, fromZ) {
   if (h.state === 'block') {
     const reduced = Math.max(2, Math.round(dmg * 0.25));
     h.hp = Math.max(1, h.hp - reduced);
+    const wasFull = h.rage >= h.maxRage;
     h.rage = Math.min(h.maxRage, h.rage + 16);
+    if (!wasFull && h.rage >= h.maxRage && !game.rageFullSpoken) {
+      game.rageFullSpoken = true;
+      playVoice('rage_full', true);
+    }
     h.vx = (dx / len) * 5.2;
     h.vz = (dz / len) * 5.2;
     SFX.block();
@@ -742,7 +782,16 @@ function damageHulk(dmg, fromX, fromZ) {
   }
 
   h.hp = Math.max(0, h.hp - dmg);
+  const wasFull = h.rage >= h.maxRage;
   h.rage = Math.min(h.maxRage, h.rage + 13);
+  if (!wasFull && h.rage >= h.maxRage && !game.rageFullSpoken) {
+    game.rageFullSpoken = true;
+    playVoice('rage_full', true);
+  }
+  if (h.hp > 0 && h.hp / h.maxHp < 0.35 && !game.lowHpSpoken) {
+    game.lowHpSpoken = true;
+    playVoice('low_hp', true);
+  }
   h.invuln = 0.58;
   h.state = 'hurt';
   h.stateTimer = 0.25;
@@ -855,6 +904,7 @@ function updateGame(dt) {
       game.state = 'wave_clear';
       game.waveClearTimer = 2.4;
       h.hp = Math.min(h.maxHp, h.hp + 40);
+      if (h.hp / h.maxHp >= 0.4) game.lowHpSpoken = false;
       showBanner(`HOÀN THÀNH ĐỢT ${game.waveIndex + 1}!`, 'Hồi +40 Máu — Chuẩn bị cho đợt tiếp theo!', 2.3);
       SFX.pickup();
       playVoice('wave_clear', true);
@@ -930,6 +980,7 @@ function updateGame(dt) {
       h.stateTimer = 0.26;
       h.attackActive = false;
       SFX.heavyHit();
+      playVoice('airslam', false);
       game.shake = 0.8;
       addCrater(h.x, h.z, 3.6);
       addShockwave(h.x, h.z, 5.8, '#4ade80');
@@ -1246,15 +1297,23 @@ function updateGame(dt) {
       SFX.pickup();
       if (pk.kind === 'food') {
         h.hp = Math.min(h.maxHp, h.hp + 42);
+        if (h.hp / h.maxHp >= 0.4) game.lowHpSpoken = false;
         addPopup(pk.x, 2.6, pk.z, '+42 MÁU!', '#4ade80', 22);
-        playVoice('pickup', false);
+        playVoice('pickup_food', true);
       } else if (pk.kind === 'gamma') {
+        const wasFull = h.rage >= h.maxRage;
         h.rage = Math.min(h.maxRage, h.rage + 42);
         addPopup(pk.x, 2.6, pk.z, '+42% NỘ!', '#c084fc', 22);
-        playVoice('pickup', false);
+        if (!wasFull && h.rage >= h.maxRage && !game.rageFullSpoken) {
+          game.rageFullSpoken = true;
+          playVoice('rage_full', true);
+        } else {
+          playVoice('pickup_gamma', true);
+        }
       } else {
         game.score += 300;
         addPopup(pk.x, 2.6, pk.z, 'THU HỒI +300$', '#facc15', 22);
+        playVoice('pickup_cash', false);
       }
       spawnParticles(pk.x, 0.8, pk.z, '#fde047', 10, 5);
       scene.remove(pk.mesh.group);

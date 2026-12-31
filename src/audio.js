@@ -1,14 +1,27 @@
 // Natural Vietnamese HoaiMyNeural (vi-VN-HoaiMyNeural) MP3 voice clips + Web Audio 3D arcade SFX
 
 const VOICE_FILES = {
+  intro: './audio/intro.mp3',
   start: './audio/start.mp3',
-  smash: './audio/smash.mp3',
-  combo: './audio/combo.mp3',
-  wave_clear: './audio/wave_clear.mp3',
+  wave2: './audio/wave2.mp3',
+  wave3: './audio/wave3.mp3',
   boss: './audio/boss.mp3',
+  wave_endless: './audio/wave_endless.mp3',
+  wave_clear: './audio/wave_clear.mp3',
+  rage_full: './audio/rage_full.mp3',
+  smash: './audio/smash.mp3',
+  clap: './audio/clap.mp3',
+  airslam: './audio/airslam.mp3',
+  combo: './audio/combo.mp3',
+  pickup_food: './audio/pickup_food.mp3',
+  pickup_gamma: './audio/pickup_gamma.mp3',
+  pickup_cash: './audio/pickup_cash.mp3',
+  low_hp: './audio/low_hp.mp3',
+  pause: './audio/pause.mp3',
+  resume: './audio/resume.mp3',
   victory: './audio/victory.mp3',
   gameover: './audio/gameover.mp3',
-  pickup: './audio/pickup.mp3',
+  sound_on: './audio/sound_on.mp3',
 };
 
 let audioCtx = null;
