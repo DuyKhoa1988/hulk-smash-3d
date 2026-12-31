@@ -590,7 +590,7 @@ function beginWave(idx, speakStart = false) {
   }
 
   game.spawnTimer = 0.25;
-  showBanner(waveDef.title, waveDef.sub, 2.7);
+  showBanner(waveDef.title, waveDef.sub, 4.8);
   SFX.wave();
 
   if (speakStart || idx === 0) {
@@ -947,12 +947,21 @@ function updateGame(dt) {
       return;
     } else {
       game.state = 'wave_clear';
-      game.waveClearTimer = 2.4;
       h.hp = Math.min(h.maxHp, h.hp + 40);
       if (h.hp / h.maxHp >= 0.4) game.lowHpSpoken = false;
-      showBanner(`HOÀN THÀNH ĐỢT ${game.waveIndex + 1}!`, 'Hồi +40 Máu — Chuẩn bị cho đợt tiếp theo!', 2.3);
+      const soundOn = isSoundEnabled();
+      game.waveClearTimer = soundOn ? 7.2 : 2.6;
+      showBanner(`HOÀN THÀNH ĐỢT ${game.waveIndex + 1}!`, 'Hồi +40 Máu — Chuẩn bị cho đợt tiếp theo!', soundOn ? 6.9 : 2.5);
       SFX.pickup();
-      playVoice('wave_clear', true);
+      if (soundOn) {
+        const targetWaveIdx = game.waveIndex;
+        playVoice('wave_clear', true, () => {
+          if (game.state === 'wave_clear' && game.waveIndex === targetWaveIdx) {
+            game.waveClearTimer = 0.65;
+            game.bannerTimer = Math.min(game.bannerTimer, 0.55);
+          }
+        });
+      }
     }
   }
 

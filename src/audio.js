@@ -68,10 +68,18 @@ export function unlockAudio() {
   return audioCtx;
 }
 
-export function playVoice(key, force = false) {
-  if (!soundEnabled) return;
+let activeEndedHandler = null;
+
+export function playVoice(key, force = false, onEnded = null) {
+  if (!soundEnabled) {
+    if (typeof onEnded === 'function') setTimeout(onEnded, 0);
+    return;
+  }
   const src = VOICE_FILES[key];
-  if (!src) return;
+  if (!src) {
+    if (typeof onEnded === 'function') setTimeout(onEnded, 0);
+    return;
+  }
   const now = performance.now();
   if (!force && now - lastVoiceTime < 2200) return;
 
@@ -80,6 +88,10 @@ export function playVoice(key, force = false) {
 
   if (activeVoiceAudio) {
     try {
+      if (activeEndedHandler) {
+        activeVoiceAudio.removeEventListener('ended', activeEndedHandler);
+        activeEndedHandler = null;
+      }
       activeVoiceAudio.pause();
       activeVoiceAudio.currentTime = 0;
     } catch {
@@ -95,12 +107,27 @@ export function playVoice(key, force = false) {
   }
   activeVoiceAudio = audio;
   audio.volume = 0.95;
+
+  if (typeof onEnded === 'function') {
+    const handler = () => {
+      audio.removeEventListener('ended', handler);
+      if (activeEndedHandler === handler) activeEndedHandler = null;
+      onEnded();
+    };
+    activeEndedHandler = handler;
+    audio.addEventListener('ended', handler, { once: true });
+  }
+
   try {
     audio.currentTime = 0;
     const p = audio.play();
-    if (p && typeof p.catch === 'function') p.catch(() => {});
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        if (typeof onEnded === 'function') setTimeout(onEnded, 0);
+      });
+    }
   } catch {
-    // ignore playback restriction errors
+    if (typeof onEnded === 'function') setTimeout(onEnded, 0);
   }
 }
 
