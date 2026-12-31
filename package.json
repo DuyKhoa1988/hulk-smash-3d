@@ -1,0 +1,12 @@
+{
+  "name": "hulk-smash-3d",
+  "version": "1.0.0",
+  "description": "Game siêu anh hùng 3D Hulk đánh nhau với băng trộm đường phố, tối ưu cho iPhone, iPad và máy tính.",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

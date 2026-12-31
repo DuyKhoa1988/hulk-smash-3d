@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Hulk Smash 3D" />
+    <meta name="theme-color" content="#16a34a" />
+    <meta
+      name="description"
+      content="Hulk Smash 3D — Game hành động siêu anh hùng 3D đánh nhau với băng trộm đường phố, giọng đọc Hoài My tự nhiên, tối ưu cho iPhone, iPad và máy tính."
+    />
+    <title>Hulk Smash 3D — Cơn Thịnh Nộ Đường Phố</title>
+
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-icon-precomposed" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!-- Full-bleed 3D WebGL Canvas -->
+      <canvas id="game-canvas" aria-label="Game hành động 3D Hulk đánh nhau với băng trộm"></canvas>
+
+      <!-- 3D-projected Comic Damage & Combo Popups Layer -->
+      <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+      <!-- Screen Flash Layer for Heavy Impacts / Hulk Smash -->
+      <div id="flash-layer" class="flash-layer" aria-hidden="true"></div>
+
+      <!-- Top Floating HUD -->
+      <header class="hud-top">
+        <!-- Left: Hulk Portrait + HP & Rage -->
+        <div class="hud-hero glass-panel">
+          <div class="hero-avatar" aria-hidden="true">
+            <img src="./icon-192.png" alt="Hulk" />
+          </div>
+          <div class="hero-bars">
+            <div class="bar-label-row">
+              <span class="hero-name">HULK 3D</span>
+              <span id="hp-text" class="bar-val">220 / 220</span>
+            </div>
+            <div class="bar-track hp-track">
+              <div id="hp-fill" class="bar-fill hp-fill" style="width: 100%"></div>
+            </div>
+            <div class="bar-label-row rage-row">
+              <span id="rage-label" class="rage-name">NỘ KHÍ</span>
+              <span id="rage-text" class="bar-val">30%</span>
+            </div>
+            <div class="bar-track rage-track">
+              <div id="rage-fill" class="bar-fill rage-fill" style="width: 30%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center: Wave & Score -->
+        <div class="hud-score glass-panel">
+          <div class="score-top">
+            <span id="wave-badge" class="wave-pill">ĐỢT 1</span>
+            <span id="enemy-count" class="enemy-rem">4 tên trộm</span>
+          </div>
+          <div id="score-text" class="score-num">0 Đ</div>
+        </div>
+
+        <!-- Right: Utility Buttons -->
+        <div class="hud-actions">
+          <button id="btn-sound" class="icon-btn glass-panel" type="button" title="Bật/Tắt âm thanh & giọng Hoài My">
+            🔊
+          </button>
+          <button id="btn-touch" class="icon-btn glass-panel" type="button" title="Hiện/Ẩn phím cảm ứng">
+            🎮
+          </button>
+          <button id="btn-pause" class="icon-btn glass-panel" type="button" title="Tạm dừng (P)">
+            ⏸️
+          </button>
+          <button id="btn-restart" class="icon-btn glass-panel btn-restart" type="button" title="Chơi lại">
+            🔄
+          </button>
+        </div>
+      </header>
+
+      <!-- Live Combo Badge -->
+      <div id="combo-badge" class="combo-badge hidden" aria-live="polite">
+        <span id="combo-num" class="combo-num">0x</span>
+        <span class="combo-sub">COMBO!</span>
+      </div>
+
+      <!-- Wave Announcement Banner -->
+      <div id="wave-banner" class="wave-banner hidden" aria-live="polite">
+        <div id="banner-title" class="banner-title">ĐỢT 1: ĐỘT KÍCH NGÂN HÀNG</div>
+        <div id="banner-sub" class="banner-sub">Ngăn chặn băng trộm đường phố!</div>
+      </div>
+
+      <!-- Boss HP Bar -->
+      <div id="boss-bar" class="boss-bar glass-panel hidden">
+        <div class="boss-head">
+          <span id="boss-name">🔥 TRÙM BỐ GIÀ SẮT</span>
+          <span id="boss-hp-text">480 / 480</span>
+        </div>
+        <div class="boss-track">
+          <div id="boss-hp-fill" class="boss-fill" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <!-- Desktop Keyboard Hint Strip -->
+      <div id="kbd-hint" class="kbd-hint glass-panel">
+        <span><kbd>WASD</kbd> / Mũi tên: Đi</span>
+        <span><kbd>J</kbd>/<kbd>Space</kbd>: Đấm Combo</span>
+        <span><kbd>K</kbd>: Vỗ tay Sấm</span>
+        <span><kbd>L</kbd>/<kbd>Shift</kbd>: Nhảy</span>
+        <span><kbd>I</kbd>: Đỡ</span>
+        <span><kbd>U</kbd>: 💥 HULK SMASH</span>
+      </div>
+
+      <!-- Ergonomic Mobile / iPad Touch Controls -->
+      <div id="touch-ui" class="touch-ui hidden">
+        <!-- Left Virtual Analog Joystick -->
+        <div id="joystick-zone" class="joystick-zone" aria-label="Cần di chuyển">
+          <div class="joystick-base">
+            <div class="joystick-ring"></div>
+            <div id="joystick-knob" class="joystick-knob"></div>
+          </div>
+        </div>
+
+        <!-- Right Ergonomic Combat Cluster -->
+        <div class="combat-pad">
+          <button id="t-ult" class="pad-btn btn-ult" type="button" disabled>
+            <span class="pad-ico">💥</span>
+            <span class="pad-lbl">SMASH!</span>
+          </button>
+          <div class="pad-row">
+            <button id="t-block" class="pad-btn btn-block" type="button">
+              <span class="pad-ico">🛡️</span>
+              <span class="pad-lbl">ĐỠ</span>
+            </button>
+            <button id="t-jump" class="pad-btn btn-jump" type="button">
+              <span class="pad-ico">⬆️</span>
+              <span class="pad-lbl">NHẢY</span>
+            </button>
+          </div>
+          <div class="pad-row">
+            <button id="t-heavy" class="pad-btn btn-heavy" type="button">
+              <span class="pad-ico">⚡</span>
+              <span class="pad-lbl">VỖ TAY</span>
+            </button>
+            <button id="t-punch" class="pad-btn btn-punch" type="button">
+              <span class="pad-ico">👊</span>
+              <span class="pad-lbl">ĐẤM</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start / Pause / Victory / Game Over Modal -->
+      <div id="overlay" class="overlay">
+        <div class="modal glass-panel">
+          <div class="modal-icon-wrap">
+            <img src="./icon-192.png" alt="Hulk Smash 3D" class="modal-icon" />
+          </div>
+          <div id="ov-badge" class="ov-badge">SIÊU ANH HÙNG 3D • GIỌNG HOÀI MY</div>
+          <h1 id="ov-title" class="ov-title">HULK SMASH 3D</h1>
+          <p id="ov-desc" class="ov-desc">
+            Băng trộm vừa phá két <strong>Ngân Hàng Metro</strong>! Điều khiển Người Khổng Lồ Xanh
+            tung liên hoàn đấm, Vỗ Tay Sấm và tuyệt chiêu <strong>HULK SMASH</strong> đánh bay tất cả!
+          </p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div class="stat-card">
+              <span class="stat-lbl">Điểm số</span>
+              <strong id="st-score" class="stat-val gold">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-lbl">Hạ gục</span>
+              <strong id="st-kills" class="stat-val green">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-lbl">Max Combo</span>
+              <strong id="st-combo" class="stat-val orange">0x</strong>
+            </div>
+          </div>
+
+          <div class="ov-buttons">
+            <button id="btn-start" class="cta-btn cta-primary" type="button">
+              👊 BẮT ĐẦU CHIẾN ĐẤU
+            </button>
+            <button id="btn-endless" class="cta-btn cta-purple hidden" type="button">
+              🔥 CHẾ ĐỘ VÔ TẬN
+            </button>
+          </div>
+
+          <div class="ov-tip">
+            📱 Mẹo đặt icon ngoài màn hình: Mở Safari → <strong>Chia sẻ</strong> → <strong>Thêm vào MH chính</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

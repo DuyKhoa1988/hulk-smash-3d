@@ -1,0 +1,25 @@
+{
+  "name": "Hulk Smash 3D — Cơn Thịnh Nộ Đường Phố",
+  "short_name": "Hulk Smash 3D",
+  "description": "Game hành động siêu anh hùng 3D: Hóa thân thành Người Khổng Lồ Xanh Hulk đánh bại băng trộm đường phố và Trùm Bố Già Sắt, kèm giọng đọc Hoài My.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#090f1d",
+  "theme_color": "#16a34a",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
