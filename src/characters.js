@@ -529,6 +529,16 @@ export function createSupermanMesh() {
       }
     });
 
+    // Snapshot clean rest quaternions for every body bone (the GLB clips only animate the cape!)
+    const bodyBoneKeys = [
+      'hips', 'spine1', 'spine2', 'head',
+      'leftArm', 'leftForeArm', 'rightArm', 'rightForeArm',
+      'leftUpLeg', 'leftLeg', 'rightUpLeg', 'rightLeg',
+    ];
+    for (const k of bodyBoneKeys) {
+      if (bones[k]) bones[k].userData.restQuat = bones[k].quaternion.clone();
+    }
+
     // Setup calm upright heroic idle pose (EmoteHandsOnHips — no T-pose and no leaning back!)
     let mixer = null;
     if (gltf.animations && gltf.animations.length > 0) {
