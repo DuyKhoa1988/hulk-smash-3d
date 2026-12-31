@@ -163,13 +163,32 @@ function setCoopStatus(msg, cls = '') {
   coopStatusEl.classList.remove('hidden');
 }
 
+function updateHeroUI(hero) {
+  const isSup = hero === 'superman';
+  pickHulkBtn?.classList.toggle('active', !isSup);
+  pickSupermanBtn?.classList.toggle('active', isSup);
+  heroNameEl.textContent = isSup ? 'SUPERMAN' : 'HULK 3D';
+  heroNameEl.style.color = isSup ? '#38bdf8' : '#4ade80';
+  const avatarWrap = document.querySelector('.hero-avatar');
+  if (avatarWrap) {
+    avatarWrap.style.borderColor = isSup ? '#38bdf8' : '#4ade80';
+    avatarWrap.style.boxShadow = isSup
+      ? '0 0 12px rgba(56, 189, 248, 0.55)'
+      : '0 0 12px rgba(34, 197, 94, 0.4)';
+  }
+  const heavyLbl = btnTHeavy?.querySelector('.pad-lbl');
+  if (heavyLbl) heavyLbl.textContent = isSup ? 'TIA NHIỆT' : 'VỖ TAY';
+  const kbdHint = document.getElementById('kbd-hint');
+  if (kbdHint) {
+    kbdHint.innerHTML = isSup
+      ? '<span><kbd>WASD</kbd> / Mũi tên: Bay</span><span><kbd>J</kbd>/<kbd>Space</kbd>: Đấm Combo</span><span><kbd>K</kbd>: 🔥 Tia Nhiệt</span><span><kbd>L</kbd>/<kbd>Shift</kbd>: Nhảy</span><span><kbd>I</kbd>: Đỡ</span><span><kbd>U</kbd>: 💥 SUPERMAN SMASH</span>'
+      : '<span><kbd>WASD</kbd> / Mũi tên: Đi</span><span><kbd>J</kbd>/<kbd>Space</kbd>: Đấm Combo</span><span><kbd>K</kbd>: Vỗ tay Sấm</span><span><kbd>L</kbd>/<kbd>Shift</kbd>: Nhảy</span><span><kbd>I</kbd>: Đỡ</span><span><kbd>U</kbd>: 💥 HULK SMASH</span>';
+  }
+}
+
 function selectHero(hero) {
   selectedHero = hero === 'superman' ? 'superman' : 'hulk';
-  pickHulkBtn?.classList.toggle('active', selectedHero === 'hulk');
-  pickSupermanBtn?.classList.toggle('active', selectedHero === 'superman');
-  heroNameEl.textContent = selectedHero === 'superman' ? 'SUPERMAN 3D' : 'HULK 3D';
-  const heavyLbl = btnTHeavy?.querySelector('.pad-lbl');
-  if (heavyLbl) heavyLbl.textContent = selectedHero === 'superman' ? 'TIA NHIỆT' : 'VỖ TAY';
+  updateHeroUI(selectedHero);
   playVoice(selectedHero === 'superman' ? 'pick_superman' : 'pick_hulk', true);
 
   // Live preview swap on title screen!
@@ -259,6 +278,8 @@ coop.onData = (data) => {
   } else if (data.t === 'start' && coop.role === 'guest') {
     playVoice('coop_joined', true);
     startCoopMatch(data.guestHero, data.hostHero);
+  } else if (data.t === 'restart' && coop.role === 'guest') {
+    startNewGame(false);
   } else if (data.t === 'p' && remotePlayer) {
     remotePlayer.tx = data.x;
     remotePlayer.ty = data.y;
@@ -288,9 +309,7 @@ coop.onData = (data) => {
 
 function startCoopMatch(myHero, partnerHero) {
   selectedHero = myHero;
-  heroNameEl.textContent = myHero === 'superman' ? 'SUPERMAN' : 'HULK 3D';
-  const heavyLbl = btnTHeavy?.querySelector('.pad-lbl');
-  if (heavyLbl) heavyLbl.textContent = myHero === 'superman' ? 'TIA NHIỆT' : 'VỖ TAY';
+  updateHeroUI(myHero);
   isCoop = true;
   allyDownSpoken = false;
   reviveTimer = 0;
@@ -823,12 +842,32 @@ btnStart.addEventListener('click', () => {
 });
 btnEndless.addEventListener('click', () => startNewGame(true));
 btnPause.addEventListener('click', togglePause);
-btnRestart.addEventListener('click', () => startNewGame(false));
+btnRestart.addEventListener('click', () => {
+  if (isCoop && coop.role === 'host') coop.send({ t: 'restart' });
+  startNewGame(false);
+});
 
-// ==================== HULK COMBAT ACTIONS ====================
+// Gentle kid-friendly auto-aim toward nearby robber when attacking (great for iPad!)
+function autoFaceNearestEnemy(h, maxDist = 5.2) {
+  let best = null;
+  let bestDist = maxDist;
+  for (const e of game.enemies) {
+    if (e.state === 'dead') continue;
+    const d = Math.hypot(e.x - h.x, e.z - h.z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = e;
+    }
+  }
+  if (best) {
+    h.facingAngle = Math.atan2(best.x - h.x, best.z - h.z);
+  }
+}
+
+// ==================== HULK / SUPERMAN COMBAT ACTIONS ====================
 function triggerPunch() {
   const h = game.hulk;
-  if (!h || h.state === 'hurt' || h.state === 'ult') return;
+  if (!h || h.downed || h.state === 'hurt' || h.state === 'ult') return;
 
   // Air Meteor Slam if mid-air!
   if (h.y > 0.65) {
@@ -843,6 +882,8 @@ function triggerPunch() {
 
   if (h.state === 'punch' && h.stateTimer > 0.11) return;
   if (h.state === 'heavy') return;
+
+  autoFaceNearestEnemy(h, 4.8);
 
   h.comboStep = h.comboWindow > 0 && h.comboStep < 3 ? h.comboStep + 1 : 1;
   h.state = 'punch';
@@ -868,6 +909,8 @@ function triggerHeavy() {
   }
   if (h.heavyCd > 0) return;
 
+  autoFaceNearestEnemy(h, h.heroType === 'superman' ? 9.5 : 5.8);
+
   h.state = 'heavy';
   h.stateTimer = 0.48;
   h.heavyCd = h.heroType === 'superman' ? 1.05 : 1.25;
@@ -886,7 +929,7 @@ function triggerHeavy() {
     addPopup(h.x + fx * 2.2, 3.8, h.z + fz * 2.2, 'TIA NHIỆT!', '#f87171', 24);
     spawnParticles(h.x + fx * 3.5, 2.3, h.z + fz * 3.5, '#ef4444', 14, 7);
     game.shake = Math.max(game.shake, 0.35);
-    // Laser beam hits all robbers in a straight corridor up to 9.2 units!
+    // Laser beam hits all robbers in a straight corridor up to 9.4 units!
     for (const e of game.enemies) {
       if (e.state === 'dead') continue;
       const dx = e.x - h.x;
@@ -915,15 +958,15 @@ function triggerHeavy() {
 
 function triggerJump() {
   const h = game.hulk;
-  if (!h || h.y > 0.05 || h.state === 'hurt' || h.state === 'ult') return;
-  h.vy = 14.2;
+  if (!h || h.downed || h.y > 0.05 || h.state === 'hurt' || h.state === 'ult') return;
+  h.vy = h.heroType === 'superman' ? 15.4 : 14.2;
   SFX.jump();
   spawnParticles(h.x, 0.2, h.z, '#94a3b8', 8, 4);
 }
 
 function triggerUlt() {
   const h = game.hulk;
-  if (!h || h.rage < h.maxRage || h.state === 'ult') return;
+  if (!h || h.downed || h.rage < h.maxRage || h.state === 'ult') return;
 
   h.rage = 0;
   game.rageFullSpoken = false;
@@ -933,8 +976,9 @@ function triggerUlt() {
   h.vy = 16.5;
   h.invuln = 1.2;
   h.attackId = nextAttackId++;
-  flashScreen('#22c55e', 0.32);
-  addPopup(h.x, 4.2, h.z, 'HULK SMASH!!!', '#4ade80', 34);
+  const isSup = h.heroType === 'superman';
+  flashScreen(isSup ? '#38bdf8' : '#22c55e', 0.32);
+  addPopup(h.x, 4.2, h.z, isSup ? 'SUPERMAN SMASH!!!' : 'HULK SMASH!!!', isSup ? '#38bdf8' : '#4ade80', 34);
   SFX.jump();
   playVoice('smash', true);
 }
@@ -1320,6 +1364,10 @@ function updateGame(dt) {
       h.state = 'idle';
       h.attackActive = false;
     }
+  } else if (h.downed) {
+    h.vx = 0;
+    h.vz = 0;
+    h.state = 'hurt';
   } else {
     if (holdBlock && h.y <= 0.05) {
       h.state = 'block';
@@ -1367,173 +1415,211 @@ function updateGame(dt) {
   animateHulk(h, dt);
 
   // --- UPDATE ENEMIES ---
-  let attackingCount = game.enemies.filter(
-    (e) => e.state === 'windup' || e.state === 'attack' || e.state === 'charge'
-  ).length;
-
-  for (let i = game.enemies.length - 1; i >= 0; i--) {
-    const e = game.enemies[i];
-    e.animTime += dt;
-    if (e.flashTimer > 0) e.flashTimer -= dt;
-    if (e.aiCooldown > 0) e.aiCooldown -= dt;
-
-    // Gravity for airborne / knocked enemies
-    if (e.y > 0 || e.vy !== 0) {
-      e.y += e.vy * dt;
-      e.vy -= 28 * dt;
-      if (e.y <= 0) {
-        e.y = 0;
-        if (Math.abs(e.vy) > 4.5 && (e.state === 'knockdown' || e.state === 'dead')) {
-          e.vy = Math.abs(e.vy) * 0.32;
-          spawnParticles(e.x, 0.2, e.z, '#94a3b8', 5, 3);
-        } else {
-          e.vy = 0;
-        }
+  if (isCoop && coop.role === 'guest') {
+    // Guest smoothly interpolates authoritative Host enemy positions & detects incoming hits locally
+    for (const e of game.enemies) {
+      e.animTime += dt;
+      if (e.flashTimer > 0) e.flashTimer -= dt;
+      if (typeof e.tx === 'number') {
+        e.x += (e.tx - e.x) * Math.min(1, dt * 15);
+        e.y += (e.ty - e.y) * Math.min(1, dt * 15);
+        e.z += (e.tz - e.z) * Math.min(1, dt * 15);
+        let dfa = e.tfa - e.facingAngle;
+        while (dfa > Math.PI) dfa -= Math.PI * 2;
+        while (dfa < -Math.PI) dfa += Math.PI * 2;
+        e.facingAngle += dfa * Math.min(1, dt * 15);
       }
-    }
-
-    if (e.state === 'dead') {
-      e.x += e.vx * dt;
-      e.z += e.vz * dt;
-      e.vx *= Math.pow(0.18, dt);
-      e.vz *= Math.pow(0.18, dt);
-      e.stateTimer -= dt;
-      animateEnemy(e);
-      if (e.stateTimer <= 0) {
-        scene.remove(e.mesh.root);
-        game.enemies.splice(i, 1);
-      }
-      continue;
-    }
-
-    if (e.state === 'hurt' || e.state === 'knockdown') {
-      e.x += e.vx * dt;
-      e.z += e.vz * dt;
-      e.vx *= Math.pow(0.1, dt);
-      e.vz *= Math.pow(0.1, dt);
-      e.stateTimer -= dt;
-      if (e.stateTimer <= 0 && e.y <= 0.05) {
-        e.state = 'approach';
-        e.aiCooldown = 0.35 + Math.random() * 0.45;
-      }
-    } else if (e.state === 'windup') {
-      e.stateTimer -= dt;
-      e.facingAngle = Math.atan2(h.x - e.x, h.z - e.z);
-      if (e.stateTimer <= 0) {
-        if (e.type === 'bomber') {
-          const flightT = 0.85;
-          const bMesh = createBombMesh();
-          scene.add(bMesh.group);
-          scene.add(bMesh.ring);
-          bMesh.ring.position.set(h.x, 0.06, h.z);
-          game.projectiles.push({
-            mesh: bMesh,
-            x: e.x,
-            y: 1.7,
-            z: e.z,
-            vx: (h.x - e.x) / flightT,
-            vy: 9.2,
-            vz: (h.z - e.z) / flightT,
-            tx: h.x,
-            tz: h.z,
-            damage: e.damage,
-            life: 2.0,
-          });
-          e.state = 'attack';
-          e.stateTimer = 0.25;
-          e.aiCooldown = 2.0 + Math.random() * 0.8;
-          SFX.swing();
-        } else if (e.type === 'boss' && Math.hypot(h.x - e.x, h.z - e.z) > 4.5) {
-          e.state = 'charge';
-          e.stateTimer = 0.52;
-          const ang = Math.atan2(h.x - e.x, h.z - e.z);
-          e.vx = Math.sin(ang) * 13.5;
-          e.vz = Math.cos(ang) * 13.5;
-          e.hasHitThisSwing = false;
-          SFX.heavyHit();
-        } else {
-          e.state = 'attack';
-          e.stateTimer = 0.28;
-          e.hasHitThisSwing = false;
-          SFX.swing();
-        }
-      }
-    } else if (e.state === 'charge') {
-      e.stateTimer -= dt;
-      e.x += e.vx * dt;
-      e.z += e.vz * dt;
-      if (Math.random() < 0.4) spawnParticles(e.x, 0.3, e.z, '#f59e0b', 1, 2.5);
-      if (!e.hasHitThisSwing && Math.hypot(e.x - h.x, e.z - h.z) < 2.25 && h.y < 1.3) {
-        e.hasHitThisSwing = true;
-        damageHulk(e.damage + 4, e.x, e.z);
-      }
-      if (e.stateTimer <= 0) {
-        e.state = 'approach';
-        e.aiCooldown = 1.25;
-      }
-    } else if (e.state === 'attack') {
-      e.stateTimer -= dt;
-      if (e.type !== 'bomber' && !e.hasHitThisSwing && e.stateTimer < 0.19) {
+      if ((e.state === 'attack' || e.state === 'charge') && e.type !== 'bomber' && !e.guestHitCd) {
         const dist = Math.hypot(h.x - e.x, h.z - e.z);
-        if (dist < e.range + 0.45 && h.y < 1.45) {
-          e.hasHitThisSwing = true;
+        if (dist < e.range + 0.35 && h.y < 1.45 && !h.downed) {
+          e.guestHitCd = 0.7;
           damageHulk(e.damage, e.x, e.z);
         }
       }
-      if (e.stateTimer <= 0) {
-        e.state = 'approach';
-        e.aiCooldown = (e.type === 'boss' ? 0.85 : 1.05) + Math.random() * 0.65;
+      if (e.guestHitCd > 0) e.guestHitCd = Math.max(0, e.guestHitCd - dt);
+      animateEnemy(e);
+    }
+  } else {
+    let attackingCount = game.enemies.filter(
+      (e) => e.state === 'windup' || e.state === 'attack' || e.state === 'charge'
+    ).length;
+
+    const pickTargetHero = (e) => {
+      const hostAlive = h && !h.downed;
+      const allyAlive = isCoop && remotePlayer && !remotePlayer.downed;
+      if (hostAlive && allyAlive) {
+        const dh = Math.hypot(h.x - e.x, h.z - e.z);
+        const da = Math.hypot(remotePlayer.x - e.x, remotePlayer.z - e.z);
+        return da < dh ? remotePlayer : h;
       }
-    } else {
-      // Approach Hulk in 3D space
-      const desiredDist = e.type === 'bomber' ? 7.2 : e.range * 0.84;
-      const side = e.x < h.x ? -1 : 1;
-      const targetX = Math.max(MIN_X + 0.5, Math.min(MAX_X - 0.5, h.x + side * desiredDist));
-      const targetZ = Math.max(MIN_Z + 0.3, Math.min(MAX_Z - 0.3, h.z + e.preferredZOffset));
-      const dx = targetX - e.x;
-      const dz = targetZ - e.z;
-      const dist = Math.hypot(dx, dz);
+      return hostAlive ? h : (allyAlive ? remotePlayer : h);
+    };
 
-      e.facingAngle = Math.atan2(h.x - e.x, h.z - e.z);
+    for (let i = game.enemies.length - 1; i >= 0; i--) {
+      const e = game.enemies[i];
+      const tgt = pickTargetHero(e);
+      e.animTime += dt;
+      if (e.flashTimer > 0) e.flashTimer -= dt;
+      if (e.aiCooldown > 0) e.aiCooldown -= dt;
 
-      if (dist > 0.45) {
-        e.x += (dx / dist) * e.speed * dt;
-        e.z += (dz / dist) * e.speed * 0.88 * dt;
-      }
-
-      // Soft separation between robbers
-      for (let j = 0; j < game.enemies.length; j++) {
-        if (i === j) continue;
-        const o = game.enemies[j];
-        if (o.state === 'dead') continue;
-        const sdx = e.x - o.x;
-        const sdz = e.z - o.z;
-        const sd = Math.hypot(sdx, sdz);
-        if (sd > 0 && sd < 1.55) {
-          e.x += (sdx / sd) * 2.2 * dt;
-          e.z += (sdz / sd) * 2.2 * dt;
+      // Gravity for airborne / knocked enemies
+      if (e.y > 0 || e.vy !== 0) {
+        e.y += e.vy * dt;
+        e.vy -= 28 * dt;
+        if (e.y <= 0) {
+          e.y = 0;
+          if (Math.abs(e.vy) > 4.5 && (e.state === 'knockdown' || e.state === 'dead')) {
+            e.vy = Math.abs(e.vy) * 0.32;
+            spawnParticles(e.x, 0.2, e.z, '#94a3b8', 5, 3);
+          } else {
+            e.vy = 0;
+          }
         }
       }
 
-      const distToHulk = Math.hypot(h.x - e.x, h.z - e.z);
-      const inRange =
-        e.type === 'bomber'
-          ? distToHulk > 4.0 && distToHulk < 10.5
-          : distToHulk < e.range + 0.35;
-      const bossCanCharge = e.type === 'boss' && distToHulk > 4.6 && distToHulk < 10.5;
-
-      if ((inRange || bossCanCharge) && e.aiCooldown <= 0 && attackingCount < 2 && e.x > MIN_X && e.x < MAX_X) {
-        e.state = 'windup';
-        e.stateTimer = e.type === 'bruiser' ? 0.56 : e.type === 'boss' ? 0.48 : 0.36;
-        attackingCount++;
+      if (e.state === 'dead') {
+        e.x += e.vx * dt;
+        e.z += e.vz * dt;
+        e.vx *= Math.pow(0.18, dt);
+        e.vz *= Math.pow(0.18, dt);
+        e.stateTimer -= dt;
+        animateEnemy(e);
+        if (e.stateTimer <= 0) {
+          scene.remove(e.mesh.root);
+          game.enemies.splice(i, 1);
+        }
+        continue;
       }
-    }
 
-    if (e.x > MIN_X && e.x < MAX_X) {
-      e.z = Math.max(MIN_Z, Math.min(MAX_Z, e.z));
+      if (e.state === 'hurt' || e.state === 'knockdown') {
+        e.x += e.vx * dt;
+        e.z += e.vz * dt;
+        e.vx *= Math.pow(0.1, dt);
+        e.vz *= Math.pow(0.1, dt);
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0 && e.y <= 0.05) {
+          e.state = 'approach';
+          e.aiCooldown = 0.35 + Math.random() * 0.45;
+        }
+      } else if (e.state === 'windup') {
+        e.stateTimer -= dt;
+        e.facingAngle = Math.atan2(tgt.x - e.x, tgt.z - e.z);
+        if (e.stateTimer <= 0) {
+          if (e.type === 'bomber') {
+            const flightT = 0.85;
+            const bMesh = createBombMesh();
+            scene.add(bMesh.group);
+            scene.add(bMesh.ring);
+            bMesh.ring.position.set(tgt.x, 0.06, tgt.z);
+            game.projectiles.push({
+              mesh: bMesh,
+              x: e.x,
+              y: 1.7,
+              z: e.z,
+              vx: (tgt.x - e.x) / flightT,
+              vy: 9.2,
+              vz: (tgt.z - e.z) / flightT,
+              tx: tgt.x,
+              tz: tgt.z,
+              damage: e.damage,
+              life: 2.0,
+            });
+            e.state = 'attack';
+            e.stateTimer = 0.25;
+            e.aiCooldown = 2.0 + Math.random() * 0.8;
+            SFX.swing();
+          } else if (e.type === 'boss' && Math.hypot(tgt.x - e.x, tgt.z - e.z) > 4.5) {
+            e.state = 'charge';
+            e.stateTimer = 0.52;
+            const ang = Math.atan2(tgt.x - e.x, tgt.z - e.z);
+            e.vx = Math.sin(ang) * 13.5;
+            e.vz = Math.cos(ang) * 13.5;
+            e.hasHitThisSwing = false;
+            SFX.heavyHit();
+          } else {
+            e.state = 'attack';
+            e.stateTimer = 0.28;
+            e.hasHitThisSwing = false;
+            SFX.swing();
+          }
+        }
+      } else if (e.state === 'charge') {
+        e.stateTimer -= dt;
+        e.x += e.vx * dt;
+        e.z += e.vz * dt;
+        if (Math.random() < 0.4) spawnParticles(e.x, 0.3, e.z, '#f59e0b', 1, 2.5);
+        if (!e.hasHitThisSwing && Math.hypot(e.x - h.x, e.z - h.z) < 2.25 && h.y < 1.3 && !h.downed) {
+          e.hasHitThisSwing = true;
+          damageHulk(e.damage + 4, e.x, e.z);
+        }
+        if (e.stateTimer <= 0) {
+          e.state = 'approach';
+          e.aiCooldown = 1.25;
+        }
+      } else if (e.state === 'attack') {
+        e.stateTimer -= dt;
+        if (e.type !== 'bomber' && !e.hasHitThisSwing && e.stateTimer < 0.19) {
+          const dist = Math.hypot(h.x - e.x, h.z - e.z);
+          if (dist < e.range + 0.45 && h.y < 1.45 && !h.downed) {
+            e.hasHitThisSwing = true;
+            damageHulk(e.damage, e.x, e.z);
+          }
+        }
+        if (e.stateTimer <= 0) {
+          e.state = 'approach';
+          e.aiCooldown = (e.type === 'boss' ? 0.85 : 1.05) + Math.random() * 0.65;
+        }
+      } else {
+        // Approach nearest alive hero in 3D space
+        const desiredDist = e.type === 'bomber' ? 7.2 : e.range * 0.84;
+        const side = e.x < tgt.x ? -1 : 1;
+        const targetX = Math.max(MIN_X + 0.5, Math.min(MAX_X - 0.5, tgt.x + side * desiredDist));
+        const targetZ = Math.max(MIN_Z + 0.3, Math.min(MAX_Z - 0.3, tgt.z + e.preferredZOffset));
+        const dx = targetX - e.x;
+        const dz = targetZ - e.z;
+        const dist = Math.hypot(dx, dz);
+
+        e.facingAngle = Math.atan2(tgt.x - e.x, tgt.z - e.z);
+
+        if (dist > 0.45) {
+          e.x += (dx / dist) * e.speed * dt;
+          e.z += (dz / dist) * e.speed * 0.88 * dt;
+        }
+
+        // Soft separation between robbers
+        for (let j = 0; j < game.enemies.length; j++) {
+          if (i === j) continue;
+          const o = game.enemies[j];
+          if (o.state === 'dead') continue;
+          const sdx = e.x - o.x;
+          const sdz = e.z - o.z;
+          const sd = Math.hypot(sdx, sdz);
+          if (sd > 0 && sd < 1.55) {
+            e.x += (sdx / sd) * 2.2 * dt;
+            e.z += (sdz / sd) * 2.2 * dt;
+          }
+        }
+
+        const distToHero = Math.hypot(tgt.x - e.x, tgt.z - e.z);
+        const inRange =
+          e.type === 'bomber'
+            ? distToHero > 4.0 && distToHero < 10.5
+            : distToHero < e.range + 0.35;
+        const bossCanCharge = e.type === 'boss' && distToHero > 4.6 && distToHero < 10.5;
+
+        if ((inRange || bossCanCharge) && e.aiCooldown <= 0 && attackingCount < (isCoop ? 3 : 2) && e.x > MIN_X && e.x < MAX_X) {
+          e.state = 'windup';
+          e.stateTimer = e.type === 'bruiser' ? 0.56 : e.type === 'boss' ? 0.48 : 0.36;
+          attackingCount++;
+        }
+      }
+
+      if (e.x > MIN_X && e.x < MAX_X) {
+        e.z = Math.max(MIN_Z, Math.min(MAX_Z, e.z));
+      }
+      e.x = Math.max(MIN_X - 4, Math.min(MAX_X + 4, e.x));
+      animateEnemy(e);
     }
-    e.x = Math.max(MIN_X - 4, Math.min(MAX_X + 4, e.x));
-    animateEnemy(e);
   }
 
   // --- UPDATE PROJECTILES (3D Bombs) ---
@@ -1699,6 +1785,21 @@ function updateCoopSync(dt) {
     });
   }
 
+  // Double-down Game Over check in Co-op
+  if (h.downed && remotePlayer && remotePlayer.downed && game.state === 'playing') {
+    game.state = 'gameover';
+    playVoice('gameover', true);
+    showOverlay(
+      'THẤT BẠI',
+      'CẢ HAI BỐ CON ĐỀU BỊ NGÃ!',
+      'Băng trộm quá đông! Bấm chơi lại để Hulk & Superman phục thù nhé!',
+      true,
+      '👊 CHIẾN ĐẤU LẠI',
+      false
+    );
+    return;
+  }
+
   // Smoothly animate remote teammate + update Ally mini HUD + check revive!
   if (remotePlayer) {
     const r = remotePlayer;
@@ -1770,26 +1871,52 @@ function updateCoopSync(dt) {
 }
 
 function applyWorldSnapshot(snap) {
+  const prevWave = game.waveIndex;
+  const prevState = game.state;
   game.waveIndex = snap.w;
   game.score = snap.sc;
   game.combo = snap.cb;
-  if (snap.s === 'victory' && game.state !== 'victory') {
+  // Sync remaining spawn count for accurate HUD on Guest
+  game.spawnQueue.length = snap.q || 0;
+
+  if (snap.s === 'wave_clear' && prevState !== 'wave_clear') {
+    game.state = 'wave_clear';
+    if (game.hulk && !game.hulk.downed) {
+      game.hulk.hp = Math.min(game.hulk.maxHp, game.hulk.hp + 40);
+    }
+    showBanner(`HOÀN THÀNH ĐỢT ${snap.w + 1}!`, 'Hồi +40 Máu — Chuẩn bị cho đợt tiếp theo!', 6.0);
+    SFX.pickup();
+    playVoice('wave_clear', true);
+  } else if (snap.w !== prevWave && snap.s === 'playing') {
+    game.state = 'playing';
+    const wd = WAVES[snap.w] || { title: `ĐỢT VÔ TẬN #${snap.w + 1}`, sub: 'Đập hết lũ trộm nào!' };
+    showBanner(wd.title, wd.sub, 4.8);
+    SFX.wave();
+    if (snap.w === 1) playVoice('wave2', true);
+    else if (snap.w === 2) playVoice('wave3', true);
+    else if (snap.w === 3) playVoice('boss', true);
+    else playVoice('wave_endless', true);
+  } else if (snap.s === 'victory' && game.state !== 'victory') {
     game.state = 'victory';
     playVoice('victory', true);
     showOverlay('CHIẾN THẮNG!', 'HAI BỐ CON QUÁ ĐỈNH!', 'Hulk và Superman đã đập tan toàn bộ băng trộm bảo vệ thành phố!', true, 'CHƠI LẠI', false);
   }
+
   const seen = new Set();
   for (const es of snap.e || []) {
     seen.add(es.id);
     let local = game.enemies.find((en) => en.netId === es.id);
     if (!local) {
       local = spawnEnemy(es.ty, 1, es.id);
+      local.x = es.x;
+      local.y = es.y;
+      local.z = es.z;
       game.enemies.push(local);
     }
-    local.x = es.x;
-    local.y = es.y;
-    local.z = es.z;
-    local.facingAngle = es.fa;
+    local.tx = es.x;
+    local.ty = es.y;
+    local.tz = es.z;
+    local.tfa = es.fa;
     local.hp = es.hp;
     local.maxHp = es.mh;
     local.state = es.st;
@@ -1858,9 +1985,10 @@ function animateHulk(h, dt = 0.016) {
   // Pulse green-white emissive flash during invulnerability instead of hiding mesh
   m.bodyPivot.visible = true;
   const invulnFlash = h.invuln > 0 && h.state !== 'ult' && Math.floor(h.invuln * 18) % 2 === 0;
+  const flashTint = m.heroType === 'superman' ? '#93c5fd' : '#86efac';
   for (const mat of m.materials) {
-    if (mat.emissive) mat.emissive.set(invulnFlash ? '#86efac' : '#000000');
-    mat.emissiveIntensity = invulnFlash ? 0.55 : 0;
+    if (mat.emissive) mat.emissive.set(invulnFlash ? flashTint : '#000000');
+    mat.emissiveIntensity = invulnFlash ? 0.38 : 0;
   }
 
   const walk = h.state === 'walk' ? Math.sin(h.animTime * 13) : 0;

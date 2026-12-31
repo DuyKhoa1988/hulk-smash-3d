@@ -531,6 +531,9 @@ export function createSupermanMesh() {
   return handle;
 }
 
+// Preload Superman GLB in background so switching heroes is instant
+ensureSupermanGLTFLoaded(() => {});
+
 // ==================== ARTICULATED 3D ROBBERS ====================
 export function createEnemyMesh(type) {
   const root = new THREE.Group();
