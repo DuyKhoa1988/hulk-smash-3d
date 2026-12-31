@@ -298,20 +298,20 @@ function ensureHulkGLTFLoaded(cb) {
             if (!glbMaterials.includes(mat)) glbMaterials.push(mat);
           }
         }
-        if (obj.name) {
-          const nm = obj.name;
-          if (nm.includes('mixamorig:Spine1')) bones.spine1 = obj;
-          else if (nm.includes('mixamorig:Spine2')) bones.spine2 = obj;
-          else if (nm.includes('mixamorig:Head')) bones.head = obj;
-          else if (nm.includes('mixamorig:LeftArm')) bones.leftArm = obj;
-          else if (nm.includes('mixamorig:LeftForeArm') && !nm.includes('Roll')) bones.leftForeArm = obj;
-          else if (nm.includes('mixamorig:RightArm')) bones.rightArm = obj;
-          else if (nm.includes('mixamorig:RightForeArm') && !nm.includes('Roll')) bones.rightForeArm = obj;
-          else if (nm.includes('mixamorig:LeftUpLeg')) bones.leftUpLeg = obj;
-          else if (nm.includes('mixamorig:LeftLeg')) bones.leftLeg = obj;
-          else if (nm.includes('mixamorig:RightUpLeg')) bones.rightUpLeg = obj;
-          else if (nm.includes('mixamorig:RightLeg')) bones.rightLeg = obj;
-          else if (nm.includes('mixamorig:Hips')) bones.hips = obj;
+        if (obj.isBone || obj.name) {
+          const nm = (obj.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (nm.includes('mixamorigspine1')) bones.spine1 = obj;
+          else if (nm.includes('mixamorigspine2')) bones.spine2 = obj;
+          else if (nm.includes('mixamorighead') && !nm.includes('top')) bones.head = obj;
+          else if (nm.includes('mixamorigleftarm')) bones.leftArm = obj;
+          else if (nm.includes('mixamorigleftforearm') && !nm.includes('roll')) bones.leftForeArm = obj;
+          else if (nm.includes('mixamorigrightarm')) bones.rightArm = obj;
+          else if (nm.includes('mixamorigrightforearm') && !nm.includes('roll')) bones.rightForeArm = obj;
+          else if (nm.includes('mixamorigleftupleg')) bones.leftUpLeg = obj;
+          else if (nm.includes('mixamorigleftleg')) bones.leftLeg = obj;
+          else if (nm.includes('mixamorigrightupleg')) bones.rightUpLeg = obj;
+          else if (nm.includes('mixamorigrightleg')) bones.rightLeg = obj;
+          else if (nm.includes('mixamorighips')) bones.hips = obj;
         }
       });
 

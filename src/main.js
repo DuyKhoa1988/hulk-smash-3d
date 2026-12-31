@@ -657,8 +657,8 @@ function triggerPunch() {
 
   h.comboStep = h.comboWindow > 0 && h.comboStep < 3 ? h.comboStep + 1 : 1;
   h.state = 'punch';
-  h.stateTimer = h.comboStep === 3 ? 0.34 : 0.22;
-  h.comboWindow = 0.62;
+  h.stateTimer = h.comboStep === 3 ? 0.38 : 0.28;
+  h.comboWindow = 0.68;
   h.attackId = nextAttackId++;
   h.attackActive = true;
 
@@ -1446,11 +1446,36 @@ function updateGame(dt) {
 // ==================== PROCEDURAL 3D ANIMATIONS ====================
 const _tmpQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler();
-function applyBoneOffset(bone, rx, ry, rz) {
-  if (!bone) return;
-  _tmpEuler.set(rx, ry, rz, 'XYZ');
+const _qCharWorld = new THREE.Quaternion();
+const _qCharInv = new THREE.Quaternion();
+const _qParentWorld = new THREE.Quaternion();
+const _qParentInv = new THREE.Quaternion();
+const _qWorldDelta = new THREE.Quaternion();
+const _qLocalDelta = new THREE.Quaternion();
+
+/**
+ * Rotate a Mixamo bone in CHARACTER space (glbRoot frame):
+ *  +X = character left  -> negative rx swings hanging arm/leg FORWARD & UP
+ *  +Y = character up    -> positive ry twists torso LEFT
+ *  +Z = character fwd   -> roll
+ * Works identically regardless of Mixamo/FBX internal bone roll axes!
+ */
+function rotateBoneCharSpace(bone, charRoot, rx, ry, rz) {
+  if (!bone || !bone.parent || !charRoot) return;
+  charRoot.getWorldQuaternion(_qCharWorld);
+  _qCharInv.copy(_qCharWorld).invert();
+  bone.parent.getWorldQuaternion(_qParentWorld);
+  _qParentInv.copy(_qParentWorld).invert();
+
+  _tmpEuler.set(rx, ry, rz, 'YXZ');
   _tmpQuat.setFromEuler(_tmpEuler);
-  bone.quaternion.multiply(_tmpQuat);
+
+  // qWorldDelta = qChar * qDelta * qChar^-1
+  _qWorldDelta.copy(_qCharWorld).multiply(_tmpQuat).multiply(_qCharInv);
+  // qLocalDelta = qParent^-1 * qWorldDelta * qParent
+  _qLocalDelta.copy(_qParentInv).multiply(_qWorldDelta).multiply(_qParentWorld);
+
+  bone.quaternion.premultiply(_qLocalDelta);
 }
 
 function animateHulk(h, dt = 0.016) {
@@ -1481,61 +1506,98 @@ function animateHulk(h, dt = 0.016) {
 
   const walk = h.state === 'walk' ? Math.sin(h.animTime * 13) : 0;
 
-  // --- REAL SKETCHFAB GLB HULK (Mixamo rig + embedded Idle animation) ---
+  // --- REAL SKETCHFAB GLB HULK (Mixamo rig + embedded Idle animation + char-space combat!) ---
   if (m.isGLB && m.glbRoot) {
     if (m.mixer) m.mixer.update(dt);
 
-    // Subtle whole-body lean & bounce for impactful fighting game feel
     const bob = h.state === 'walk' ? Math.abs(Math.sin(h.animTime * 13)) * 0.18 : 0;
     m.glbRoot.position.y = bob;
     m.glbRoot.rotation.set(0, 0, 0);
+    // Ensure world matrices reflect bodyPivot rotation & mixer pose before char-space math
+    m.root.updateMatrixWorld(true);
 
     const b = m.bones || {};
     if (h.state === 'walk') {
-      m.glbRoot.rotation.x = 0.1;
-      applyBoneOffset(b.leftUpLeg, walk * 0.52, 0, 0);
-      applyBoneOffset(b.rightUpLeg, -walk * 0.52, 0, 0);
-      applyBoneOffset(b.leftArm, -walk * 0.42, 0, 0);
-      applyBoneOffset(b.rightArm, walk * 0.42, 0, 0);
+      m.glbRoot.rotation.x = 0.12;
+      m.root.updateMatrixWorld(true);
+      rotateBoneCharSpace(b.leftUpLeg, m.glbRoot, -walk * 0.62, 0, 0);
+      rotateBoneCharSpace(b.rightUpLeg, m.glbRoot, walk * 0.62, 0, 0);
+      rotateBoneCharSpace(b.leftArm, m.glbRoot, walk * 0.58, 0, 0);
+      rotateBoneCharSpace(b.rightArm, m.glbRoot, -walk * 0.58, 0, 0);
+      rotateBoneCharSpace(b.spine2, m.glbRoot, 0.08, walk * 0.12, 0);
     } else if (h.state === 'punch') {
+      const maxT = h.comboStep === 3 ? 0.38 : 0.28;
+      const p = Math.max(0, Math.min(1, 1 - h.stateTimer / maxT));
+      // Fast snap out (0 -> 0.2), hold punch impact (0.2 -> 0.72), smooth return (0.72 -> 1.0)
+      let swing = 1;
+      if (p < 0.2) swing = p / 0.2;
+      else if (p > 0.72) swing = Math.max(0, (1 - p) / 0.28);
+
       if (h.comboStep === 1) {
-        m.glbRoot.rotation.y = 0.35;
-        applyBoneOffset(b.spine2, 0.12, 0.35, 0);
-        applyBoneOffset(b.leftArm, -1.25, 0.2, 0);
-        applyBoneOffset(b.leftForeArm, 0.25, 0, 0);
-        applyBoneOffset(b.rightArm, 0.35, 0, 0);
+        // Left Jab/Hook forward + Right guard raised!
+        m.glbRoot.rotation.y = -0.36 * swing;
+        m.glbRoot.rotation.x = 0.14 * swing;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.spine2, m.glbRoot, 0.2 * swing, -0.52 * swing, 0);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.78 * swing, -0.22 * swing, 0);
+        rotateBoneCharSpace(b.leftForeArm, m.glbRoot, -0.22 * swing, 0, 0);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -0.95 * swing, -0.35 * swing, 0);
+        rotateBoneCharSpace(b.rightForeArm, m.glbRoot, -1.1 * swing, 0, 0);
       } else if (h.comboStep === 2) {
-        m.glbRoot.rotation.y = -0.35;
-        applyBoneOffset(b.spine2, 0.12, -0.35, 0);
-        applyBoneOffset(b.rightArm, -1.3, -0.2, 0);
-        applyBoneOffset(b.rightForeArm, 0.25, 0, 0);
-        applyBoneOffset(b.leftArm, 0.35, 0, 0);
+        // Right Cross forward + Left guard raised!
+        m.glbRoot.rotation.y = 0.36 * swing;
+        m.glbRoot.rotation.x = 0.14 * swing;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.spine2, m.glbRoot, 0.2 * swing, 0.52 * swing, 0);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.82 * swing, 0.22 * swing, 0);
+        rotateBoneCharSpace(b.rightForeArm, m.glbRoot, -0.22 * swing, 0, 0);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -0.95 * swing, 0.35 * swing, 0);
+        rotateBoneCharSpace(b.leftForeArm, m.glbRoot, -1.1 * swing, 0, 0);
       } else {
-        // Combo 3: Heavy Uppercut Smash!
-        m.glbRoot.rotation.x = -0.14;
-        m.glbRoot.rotation.y = -0.42;
-        applyBoneOffset(b.spine2, -0.22, -0.38, 0);
-        applyBoneOffset(b.rightArm, -1.95, -0.15, 0.2);
-        applyBoneOffset(b.leftArm, -0.9, 0.15, -0.2);
+        // Combo 3: Explosive Double-Arm Heavy Uppercut Smash!
+        m.glbRoot.rotation.x = -0.18 * swing;
+        m.glbRoot.rotation.y = 0.45 * swing;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.spine2, m.glbRoot, -0.32 * swing, 0.55 * swing, 0);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -2.55 * swing, 0.18 * swing, 0.15 * swing);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.65 * swing, -0.15 * swing, 0);
       }
     } else if (h.state === 'heavy') {
-      // Thunderclap!
-      m.glbRoot.rotation.x = 0.16;
-      applyBoneOffset(b.spine2, 0.18, 0, 0);
-      applyBoneOffset(b.leftArm, -1.25, 0.55, 0);
-      applyBoneOffset(b.rightArm, -1.25, -0.55, 0);
+      // Thunderclap: Arms open wide -> SLAM together in front!
+      const p = Math.max(0, Math.min(1, 1 - h.stateTimer / 0.44));
+      const clap = p < 0.45 ? -(p / 0.45) : Math.sin(((p - 0.45) / 0.55) * Math.PI);
+      m.glbRoot.rotation.x = 0.2 * Math.max(0, clap);
+      m.root.updateMatrixWorld(true);
+      rotateBoneCharSpace(b.spine2, m.glbRoot, 0.22 * clap, 0, 0);
+      if (p < 0.45) {
+        const w = p / 0.45;
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.2 * w, 0, -0.85 * w);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.2 * w, 0, 0.85 * w);
+      } else {
+        const c = Math.min(1, (p - 0.45) / 0.25);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.55, 0.65 * c, 0);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.55, -0.65 * c, 0);
+      }
     } else if (h.state === 'ult' || h.state === 'airslam') {
-      const down = h.y < 1.2;
-      m.glbRoot.rotation.x = down ? 0.36 : -0.16;
-      applyBoneOffset(b.leftArm, down ? -0.95 : -2.1, 0, -0.2);
-      applyBoneOffset(b.rightArm, down ? -0.95 : -2.1, 0, 0.2);
+      const down = h.y < 1.25;
+      m.glbRoot.rotation.x = down ? 0.42 : -0.18;
+      m.root.updateMatrixWorld(true);
+      rotateBoneCharSpace(b.spine2, m.glbRoot, down ? 0.35 : -0.25, 0, 0);
+      rotateBoneCharSpace(b.leftArm, m.glbRoot, down ? -1.15 : -2.65, 0, down ? 0 : -0.25);
+      rotateBoneCharSpace(b.rightArm, m.glbRoot, down ? -1.15 : -2.65, 0, down ? 0 : 0.25);
     } else if (h.state === 'block') {
-      m.glbRoot.rotation.x = 0.08;
-      applyBoneOffset(b.leftArm, -1.05, 0.65, 0.3);
-      applyBoneOffset(b.rightArm, -1.05, -0.65, -0.3);
+      m.glbRoot.rotation.x = 0.1;
+      m.root.updateMatrixWorld(true);
+      rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.35, 0.68, 0.22);
+      rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.35, -0.68, -0.22);
+      rotateBoneCharSpace(b.leftForeArm, m.glbRoot, -0.85, 0, 0);
+      rotateBoneCharSpace(b.rightForeArm, m.glbRoot, -0.85, 0, 0);
     } else if (h.state === 'hurt') {
-      m.glbRoot.rotation.x = -0.26;
-      applyBoneOffset(b.spine2, -0.22, 0, 0);
+      m.glbRoot.rotation.x = -0.28;
+      m.root.updateMatrixWorld(true);
+      rotateBoneCharSpace(b.spine2, m.glbRoot, -0.26, 0, 0);
+      rotateBoneCharSpace(b.leftArm, m.glbRoot, -0.55, 0, -0.35);
+      rotateBoneCharSpace(b.rightArm, m.glbRoot, -0.55, 0, 0.35);
     }
     return;
   }
