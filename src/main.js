@@ -410,8 +410,8 @@ function addCrater(x, z, size = 3.2) {
 }
 
 // Clear all dynamic 3D entities from scene
-function clearEntities() {
-  if (game.hulk) scene.remove(game.hulk.mesh.root);
+function clearEntities(keepHulk = false) {
+  if (!keepHulk && game.hulk) scene.remove(game.hulk.mesh.root);
   for (const e of game.enemies) scene.remove(e.mesh.root);
   for (const p of game.projectiles) {
     scene.remove(p.mesh.group);
@@ -432,10 +432,10 @@ function clearEntities() {
   game.popups = [];
 }
 
-// Create Hulk Entity
-function spawnHulk() {
-  const mesh = createHulkMesh();
-  scene.add(mesh.root);
+// Create Hulk Entity (reuses existing loaded GLB mesh when restarting)
+function spawnHulk(reuseMesh = null) {
+  const mesh = reuseMesh || createHulkMesh();
+  if (!reuseMesh) scene.add(mesh.root);
   const h = {
     mesh,
     x: -3.5,
@@ -542,7 +542,8 @@ function showBanner(title, sub, duration = 2.6) {
 // Start / Restart Game
 function startNewGame(endless = false) {
   unlockAudio();
-  clearEntities();
+  const existingMesh = game.hulk ? game.hulk.mesh : null;
+  clearEntities(Boolean(existingMesh));
   game.state = 'playing';
   game.endless = endless;
   game.waveIndex = endless ? 4 : 0;
@@ -559,7 +560,7 @@ function startNewGame(endless = false) {
   game.lastClapVoice = 0;
   game.hitStop = 0;
   game.shake = 0;
-  game.hulk = spawnHulk();
+  game.hulk = spawnHulk(existingMesh);
   game.camX = game.hulk.x * 0.45;
   hideOverlay();
   btnPause.textContent = '⏸️';
@@ -884,7 +885,7 @@ function updateGame(dt) {
       game.enemies.push(e1, e2, e3);
     }
     game.hulk.animTime += dt;
-    animateHulk(game.hulk);
+    animateHulk(game.hulk, dt);
     for (const e of game.enemies) {
       e.animTime += dt;
       animateEnemy(e);
@@ -1132,7 +1133,7 @@ function updateGame(dt) {
 
   h.x = Math.max(MIN_X, Math.min(MAX_X, h.x));
   h.z = Math.max(MIN_Z, Math.min(MAX_Z, h.z));
-  animateHulk(h);
+  animateHulk(h, dt);
 
   // --- UPDATE ENEMIES ---
   let attackingCount = game.enemies.filter(
@@ -1443,7 +1444,16 @@ function updateGame(dt) {
 }
 
 // ==================== PROCEDURAL 3D ANIMATIONS ====================
-function animateHulk(h) {
+const _tmpQuat = new THREE.Quaternion();
+const _tmpEuler = new THREE.Euler();
+function applyBoneOffset(bone, rx, ry, rz) {
+  if (!bone) return;
+  _tmpEuler.set(rx, ry, rz, 'XYZ');
+  _tmpQuat.setFromEuler(_tmpEuler);
+  bone.quaternion.multiply(_tmpQuat);
+}
+
+function animateHulk(h, dt = 0.016) {
   const m = h.mesh;
   m.root.position.set(h.x, 0, h.z);
   m.bodyPivot.position.y = h.y;
@@ -1465,11 +1475,72 @@ function animateHulk(h) {
   m.bodyPivot.visible = true;
   const invulnFlash = h.invuln > 0 && h.state !== 'ult' && Math.floor(h.invuln * 18) % 2 === 0;
   for (const mat of m.materials) {
-    mat.emissive.set(invulnFlash ? '#86efac' : '#000000');
+    if (mat.emissive) mat.emissive.set(invulnFlash ? '#86efac' : '#000000');
     mat.emissiveIntensity = invulnFlash ? 0.55 : 0;
   }
 
   const walk = h.state === 'walk' ? Math.sin(h.animTime * 13) : 0;
+
+  // --- REAL SKETCHFAB GLB HULK (Mixamo rig + embedded Idle animation) ---
+  if (m.isGLB && m.glbRoot) {
+    if (m.mixer) m.mixer.update(dt);
+
+    // Subtle whole-body lean & bounce for impactful fighting game feel
+    const bob = h.state === 'walk' ? Math.abs(Math.sin(h.animTime * 13)) * 0.18 : 0;
+    m.glbRoot.position.y = bob;
+    m.glbRoot.rotation.set(0, 0, 0);
+
+    const b = m.bones || {};
+    if (h.state === 'walk') {
+      m.glbRoot.rotation.x = 0.1;
+      applyBoneOffset(b.leftUpLeg, walk * 0.52, 0, 0);
+      applyBoneOffset(b.rightUpLeg, -walk * 0.52, 0, 0);
+      applyBoneOffset(b.leftArm, -walk * 0.42, 0, 0);
+      applyBoneOffset(b.rightArm, walk * 0.42, 0, 0);
+    } else if (h.state === 'punch') {
+      if (h.comboStep === 1) {
+        m.glbRoot.rotation.y = 0.35;
+        applyBoneOffset(b.spine2, 0.12, 0.35, 0);
+        applyBoneOffset(b.leftArm, -1.25, 0.2, 0);
+        applyBoneOffset(b.leftForeArm, 0.25, 0, 0);
+        applyBoneOffset(b.rightArm, 0.35, 0, 0);
+      } else if (h.comboStep === 2) {
+        m.glbRoot.rotation.y = -0.35;
+        applyBoneOffset(b.spine2, 0.12, -0.35, 0);
+        applyBoneOffset(b.rightArm, -1.3, -0.2, 0);
+        applyBoneOffset(b.rightForeArm, 0.25, 0, 0);
+        applyBoneOffset(b.leftArm, 0.35, 0, 0);
+      } else {
+        // Combo 3: Heavy Uppercut Smash!
+        m.glbRoot.rotation.x = -0.14;
+        m.glbRoot.rotation.y = -0.42;
+        applyBoneOffset(b.spine2, -0.22, -0.38, 0);
+        applyBoneOffset(b.rightArm, -1.95, -0.15, 0.2);
+        applyBoneOffset(b.leftArm, -0.9, 0.15, -0.2);
+      }
+    } else if (h.state === 'heavy') {
+      // Thunderclap!
+      m.glbRoot.rotation.x = 0.16;
+      applyBoneOffset(b.spine2, 0.18, 0, 0);
+      applyBoneOffset(b.leftArm, -1.25, 0.55, 0);
+      applyBoneOffset(b.rightArm, -1.25, -0.55, 0);
+    } else if (h.state === 'ult' || h.state === 'airslam') {
+      const down = h.y < 1.2;
+      m.glbRoot.rotation.x = down ? 0.36 : -0.16;
+      applyBoneOffset(b.leftArm, down ? -0.95 : -2.1, 0, -0.2);
+      applyBoneOffset(b.rightArm, down ? -0.95 : -2.1, 0, 0.2);
+    } else if (h.state === 'block') {
+      m.glbRoot.rotation.x = 0.08;
+      applyBoneOffset(b.leftArm, -1.05, 0.65, 0.3);
+      applyBoneOffset(b.rightArm, -1.05, -0.65, -0.3);
+    } else if (h.state === 'hurt') {
+      m.glbRoot.rotation.x = -0.26;
+      applyBoneOffset(b.spine2, -0.22, 0, 0);
+    }
+    return;
+  }
+
+  // --- FALLBACK PROCEDURAL HULK (while GLB loads) ---
   const breathe = Math.sin(h.animTime * 4) * 0.04;
 
   m.leftLeg.rotation.x = walk * 0.65;
@@ -1487,14 +1558,12 @@ function animateHulk(h) {
       m.leftArm.rotation.set(0.35, 0, -0.25);
       m.torsoPivot.rotation.y = -0.45;
     } else {
-      // Combo 3: Heavy Uppercut Smash!
       m.rightArm.rotation.set(-2.45, 0, 0.2);
       m.leftArm.rotation.set(-1.2, 0, -0.4);
       m.torsoPivot.rotation.x = -0.2;
       m.torsoPivot.rotation.y = -0.65;
     }
   } else if (h.state === 'heavy') {
-    // Thunderclap both arms clapped forward!
     m.leftArm.rotation.set(-1.5, 0.45, 0);
     m.rightArm.rotation.set(-1.5, -0.45, 0);
     m.torsoPivot.rotation.x = 0.18;

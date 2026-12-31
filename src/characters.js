@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const gltfLoader = new GLTFLoader();
 
 function makeDollarTexture() {
   const c = document.createElement('canvas');
@@ -200,7 +203,11 @@ export function createHulkMesh() {
   const rightArm = makeArm(1);
   torsoPivot.add(leftArm, rightArm);
 
-  return {
+  const fallbackGroup = new THREE.Group();
+  bodyPivot.add(fallbackGroup);
+  fallbackGroup.add(leftLeg, rightLeg, pelvis, torsoPivot);
+
+  const handle = {
     root,
     bodyPivot,
     torsoPivot,
@@ -213,7 +220,126 @@ export function createHulkMesh() {
     rageRing,
     shield,
     materials: [skinMat, skinDarkMat, skinLightMat],
+    isGLB: false,
+    mixer: null,
+    bones: null,
+    glbRoot: null,
+    fallbackGroup,
   };
+
+let cachedHulkGLTF = null;
+let hulkGLTFSubscribers = [];
+let hulkLoadingStarted = false;
+
+function ensureHulkGLTFLoaded(cb) {
+  if (cachedHulkGLTF) {
+    cb(cachedHulkGLTF);
+    return;
+  }
+  hulkGLTFSubscribers.push(cb);
+  if (hulkLoadingStarted) return;
+  hulkLoadingStarted = true;
+  gltfLoader.load(
+    './hulk.glb',
+    (gltf) => {
+      cachedHulkGLTF = gltf;
+      const subs = hulkGLTFSubscribers.splice(0, hulkGLTFSubscribers.length);
+      for (const fn of subs) fn(gltf);
+    },
+    undefined,
+    (err) => {
+      console.warn('Could not load ./hulk.glb, keeping fallback 3D Hulk:', err);
+      hulkLoadingStarted = false;
+    }
+  );
+}
+
+  // Load real rigged Sketchfab Hulk model (./hulk.glb) — cached after first load!
+  ensureHulkGLTFLoaded((gltf) => {
+    if (handle.isGLB) return;
+    const model = gltf.scene;
+
+    // Reset transform before measuring in case reused
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.scale.setScalar(1);
+
+    // Measure & normalize to heroic height (~3.95 units) grounded at y = 0
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+
+    const targetHeight = 3.95;
+    const scale = size.y > 0.001 ? targetHeight / size.y : 3.0;
+    model.scale.setScalar(scale);
+
+      // Re-measure after scaling so feet rest exactly on road (y = 0)
+      const scaledBox = new THREE.Box3().setFromObject(model);
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+      model.position.x -= scaledCenter.x;
+      model.position.z -= scaledCenter.z;
+      model.position.y -= scaledBox.min.y;
+
+      const glbMaterials = [];
+      const bones = {};
+
+      model.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          obj.frustumCulled = false;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            // Slightly brighten albedo/roughness for crisp night-street readability
+            if (typeof mat.roughness === 'number') mat.roughness = Math.min(mat.roughness, 0.72);
+            if (!mat.emissive) mat.emissive = new THREE.Color('#000000');
+            if (!glbMaterials.includes(mat)) glbMaterials.push(mat);
+          }
+        }
+        if (obj.name) {
+          const nm = obj.name;
+          if (nm.includes('mixamorig:Spine1')) bones.spine1 = obj;
+          else if (nm.includes('mixamorig:Spine2')) bones.spine2 = obj;
+          else if (nm.includes('mixamorig:Head')) bones.head = obj;
+          else if (nm.includes('mixamorig:LeftArm')) bones.leftArm = obj;
+          else if (nm.includes('mixamorig:LeftForeArm') && !nm.includes('Roll')) bones.leftForeArm = obj;
+          else if (nm.includes('mixamorig:RightArm')) bones.rightArm = obj;
+          else if (nm.includes('mixamorig:RightForeArm') && !nm.includes('Roll')) bones.rightForeArm = obj;
+          else if (nm.includes('mixamorig:LeftUpLeg')) bones.leftUpLeg = obj;
+          else if (nm.includes('mixamorig:LeftLeg')) bones.leftLeg = obj;
+          else if (nm.includes('mixamorig:RightUpLeg')) bones.rightUpLeg = obj;
+          else if (nm.includes('mixamorig:RightLeg')) bones.rightLeg = obj;
+          else if (nm.includes('mixamorig:Hips')) bones.hips = obj;
+        }
+      });
+
+      // Setup embedded idle animation mixer
+      let mixer = null;
+      if (gltf.animations && gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(model);
+        const idleClip =
+          gltf.animations.find((a) => a.name.toLowerCase().includes('upright')) ||
+          gltf.animations[0];
+        const action = mixer.clipAction(idleClip);
+        action.play();
+      }
+
+      const glbWrapper = new THREE.Group();
+      glbWrapper.add(model);
+      // Swap fallback procedural Hulk out cleanly
+      fallbackGroup.visible = false;
+      bodyPivot.add(glbWrapper);
+
+      handle.isGLB = true;
+      handle.mixer = mixer;
+      handle.bones = bones;
+      handle.glbRoot = glbWrapper;
+      handle.materials = glbMaterials;
+  });
+
+  return handle;
 }
 
 // ==================== ARTICULATED 3D ROBBERS ====================

@@ -34,3 +34,7 @@ npm start
 ```
 
 Mở trình duyệt tại `http://localhost:8080`.
+
+## Credits (Ghi nguồn)
+
+- **3D Hulk Model (`hulk.glb`):** *"Hulk"* by [shreyhaldkar0](https://sketchfab.com/shreyhaldkar0) — licensed under [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) ([Sketchfab source](https://sketchfab.com/3d-models/hulk-96274605878d4a4e9c2b964fd5bd9ee1)).

@@ -424,8 +424,8 @@ export function buildArenaScene(canvas) {
     const pulse = 0.5 + 0.5 * Math.sin(time * 9.5);
     sirenLight.intensity = 2.5 + pulse * 8.5;
     sirenMat.emissiveIntensity = 1.0 + pulse * 2.5;
-    hulkLight.position.set(hulkPos.x, hulkPos.y + 1.8, hulkPos.z + 0.8);
-    hulkLight.intensity = rageReady ? 3.5 + Math.sin(time * 10) * 1.4 : 0.7;
+    hulkLight.position.set(hulkPos.x, hulkPos.y + 3.2, hulkPos.z + 2.8);
+    hulkLight.intensity = rageReady ? 6.5 + Math.sin(time * 10) * 1.5 : 4.2;
   }
 
   return {
