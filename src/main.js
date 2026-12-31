@@ -145,6 +145,169 @@ btnGuideReplay.addEventListener('click', () => {
 });
 btnGuideClose.addEventListener('click', closeGuide);
 
+// ==================== HERO PICKER & 2-PLAYER CO-OP ====================
+let selectedHero = 'hulk'; // 'hulk' | 'superman'
+const coop = new CoopManager();
+let isCoop = false;
+let remotePlayer = null;
+let netSendTimer = 0;
+let worldSendTimer = 0;
+let enemySeqId = 1;
+let allyDownSpoken = false;
+let reviveTimer = 0;
+
+function setCoopStatus(msg, cls = '') {
+  if (!coopStatusEl) return;
+  coopStatusEl.textContent = msg;
+  coopStatusEl.className = `coop-status ${cls}`.trim();
+  coopStatusEl.classList.remove('hidden');
+}
+
+function selectHero(hero) {
+  selectedHero = hero === 'superman' ? 'superman' : 'hulk';
+  pickHulkBtn?.classList.toggle('active', selectedHero === 'hulk');
+  pickSupermanBtn?.classList.toggle('active', selectedHero === 'superman');
+  heroNameEl.textContent = selectedHero === 'superman' ? 'SUPERMAN 3D' : 'HULK 3D';
+  const heavyLbl = btnTHeavy?.querySelector('.pad-lbl');
+  if (heavyLbl) heavyLbl.textContent = selectedHero === 'superman' ? 'TIA NHIỆT' : 'VỖ TAY';
+  playVoice(selectedHero === 'superman' ? 'pick_superman' : 'pick_hulk', true);
+
+  // Live preview swap on title screen!
+  if (game.state === 'title' && game.hulk) {
+    scene.remove(game.hulk.mesh.root);
+    game.hulk = spawnHulk(null, selectedHero);
+    game.hulk.x = -2.8;
+    game.hulk.z = 0.6;
+    game.hulk.rage = 100;
+  }
+}
+
+pickHulkBtn?.addEventListener('click', () => {
+  unlockAudio();
+  selectHero('hulk');
+});
+pickSupermanBtn?.addEventListener('click', () => {
+  unlockAudio();
+  selectHero('superman');
+});
+
+function spawnRemoteHero(heroType) {
+  if (remotePlayer?.mesh) scene.remove(remotePlayer.mesh.root);
+  const mesh = heroType === 'superman' ? createSupermanMesh() : createHulkMesh();
+  mesh.heroType = heroType;
+  scene.add(mesh.root);
+  remotePlayer = {
+    heroType,
+    mesh,
+    x: -1.5,
+    y: 0,
+    z: 1.6,
+    tx: -1.5,
+    ty: 0,
+    tz: 1.6,
+    facingAngle: Math.PI / 2,
+    tfa: Math.PI / 2,
+    hp: 220,
+    maxHp: 220,
+    state: 'idle',
+    comboStep: 0,
+    downed: false,
+    animTime: 0,
+    stateTimer: 0.25,
+    invuln: 0,
+    rage: 0,
+    maxRage: 100,
+  };
+  allyNameEl.textContent = heroType === 'superman' ? 'SUPERMAN' : 'HULK';
+  allyHud?.classList.remove('hidden');
+}
+
+coop.onReady = (code) => {
+  setCoopStatus(`Mã phòng: ${code} — Đang chờ đồng đội...`, '');
+  playVoice('coop_host', true);
+};
+
+coop.onError = (msg) => {
+  setCoopStatus(msg, 'err');
+  playVoice('coop_error', true);
+};
+
+coop.onClose = () => {
+  isCoop = false;
+  allyHud?.classList.add('hidden');
+  if (remotePlayer?.mesh) {
+    scene.remove(remotePlayer.mesh.root);
+    remotePlayer = null;
+  }
+};
+
+coop.onConnected = (role, code) => {
+  isCoop = true;
+  setCoopStatus(`Đã kết nối phòng ${code}! Xuất phát...`, 'ok');
+  if (role === 'guest') {
+    coop.send({ t: 'hello', hero: selectedHero });
+  }
+};
+
+coop.onData = (data) => {
+  if (!data || !data.t) return;
+  if (data.t === 'hello' && coop.role === 'host') {
+    const guestHero = data.hero === 'superman' ? 'superman' : 'hulk';
+    coop.send({ t: 'start', hostHero: selectedHero, guestHero });
+    playVoice('coop_joined', true);
+    startCoopMatch(selectedHero, guestHero);
+  } else if (data.t === 'start' && coop.role === 'guest') {
+    playVoice('coop_joined', true);
+    startCoopMatch(data.guestHero, data.hostHero);
+  } else if (data.t === 'p' && remotePlayer) {
+    remotePlayer.tx = data.x;
+    remotePlayer.ty = data.y;
+    remotePlayer.tz = data.z;
+    remotePlayer.tfa = data.fa;
+    remotePlayer.state = data.st;
+    remotePlayer.comboStep = data.cs || 0;
+    remotePlayer.hp = data.hp;
+    remotePlayer.maxHp = data.mhp || 220;
+    remotePlayer.downed = Boolean(data.dn);
+  } else if (data.t === 'hit' && coop.role === 'host') {
+    const target = game.enemies.find((en) => en.netId === data.id);
+    if (target) {
+      damageEnemy(target, data.d, data.kx, data.kz, data.ky, data.hvy, data.lbl);
+    }
+  } else if (data.t === 'revive') {
+    if (game.hulk && game.hulk.downed) {
+      game.hulk.downed = false;
+      game.hulk.hp = Math.round(game.hulk.maxHp * 0.65);
+      addPopup(game.hulk.x, 3.6, game.hulk.z, 'ĐÃ HỒI SINH!', '#4ade80', 26);
+      playVoice('ally_revived', true);
+    }
+  } else if (data.t === 'w' && coop.role === 'guest') {
+    applyWorldSnapshot(data);
+  }
+};
+
+function startCoopMatch(myHero, partnerHero) {
+  selectedHero = myHero;
+  heroNameEl.textContent = myHero === 'superman' ? 'SUPERMAN' : 'HULK 3D';
+  const heavyLbl = btnTHeavy?.querySelector('.pad-lbl');
+  if (heavyLbl) heavyLbl.textContent = myHero === 'superman' ? 'TIA NHIỆT' : 'VỖ TAY';
+  isCoop = true;
+  allyDownSpoken = false;
+  reviveTimer = 0;
+  startNewGame(false);
+  spawnRemoteHero(partnerHero);
+}
+
+btnCoopHost?.addEventListener('click', () => {
+  unlockAudio();
+  coop.createRoom();
+});
+
+btnCoopJoin?.addEventListener('click', () => {
+  unlockAudio();
+  coop.joinRoom(coopCodeInput?.value || '');
+});
+
 // On title screen, first tap anywhere greets the child with Ha My's voice
 let introSpoken = false;
 overlay.addEventListener('pointerdown', (e) => {
@@ -152,7 +315,9 @@ overlay.addEventListener('pointerdown', (e) => {
     game.state === 'title' &&
     !introSpoken &&
     e.target !== btnStart && !btnStart.contains(e.target) &&
-    e.target !== btnOpenGuide && !btnOpenGuide.contains(e.target)
+    e.target !== btnOpenGuide && !btnOpenGuide.contains(e.target) &&
+    !e.target.closest?.('.hero-picker') &&
+    !e.target.closest?.('.coop-box')
   ) {
     introSpoken = true;
     unlockAudio();
