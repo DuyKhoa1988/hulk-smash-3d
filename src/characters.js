@@ -485,8 +485,8 @@ export function createSupermanMesh() {
     const glbMaterials = [];
     const bones = {};
 
-    // Load recovered full-color 1024x1024 Superman texture (fixes Sketchfab truncated PNG inside GLB)
-    const supTex = new THREE.TextureLoader().load('./superman_tex.png');
+    // Load classic Blue/Red/Gold 1024x1024 Superman texture (cache-busted for Safari/iPad)
+    const supTex = new THREE.TextureLoader().load('./superman_tex.png?v=230');
     supTex.flipY = false;
     supTex.colorSpace = THREE.SRGBColorSpace;
 
