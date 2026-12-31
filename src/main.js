@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { buildArenaScene } from './scene.js';
 import {
   createHulkMesh,
+  createSupermanMesh,
   createEnemyMesh,
   createPickupMesh,
   createBombMesh,
 } from './characters.js';
+import { CoopManager } from './coop.js';
 import { SFX, playVoice, unlockAudio, toggleSound, isSoundEnabled } from './audio.js';
 
 // Arena bounds in 3D world units
@@ -55,6 +57,20 @@ const btnGuideClose = document.getElementById('btn-guide-close');
 const btnTouch = document.getElementById('btn-touch');
 const btnPause = document.getElementById('btn-pause');
 const btnRestart = document.getElementById('btn-restart');
+
+const heroNameEl = document.getElementById('hero-name');
+const allyHud = document.getElementById('ally-hud');
+const allyNameEl = document.getElementById('ally-name');
+const allyHpText = document.getElementById('ally-hp-text');
+const allyHpFill = document.getElementById('ally-hp-fill');
+const allyStatusEl = document.getElementById('ally-status');
+
+const pickHulkBtn = document.getElementById('pick-hulk');
+const pickSupermanBtn = document.getElementById('pick-superman');
+const btnCoopHost = document.getElementById('btn-coop-host');
+const btnCoopJoin = document.getElementById('btn-coop-join');
+const coopCodeInput = document.getElementById('coop-code-input');
+const coopStatusEl = document.getElementById('coop-status');
 
 const touchUI = document.getElementById('touch-ui');
 const joystickZone = document.getElementById('joystick-zone');
@@ -432,24 +448,30 @@ function clearEntities(keepHulk = false) {
   game.popups = [];
 }
 
-// Create Hulk Entity (reuses existing loaded GLB mesh when restarting)
-function spawnHulk(reuseMesh = null) {
-  const mesh = reuseMesh || createHulkMesh();
-  if (!reuseMesh) scene.add(mesh.root);
+// Create Local Hero Entity (Hulk or Superman)
+function spawnHulk(reuseMesh = null, heroType = selectedHero) {
+  const canReuse = reuseMesh && reuseMesh.heroType === heroType;
+  const mesh = canReuse ? reuseMesh : (heroType === 'superman' ? createSupermanMesh() : createHulkMesh());
+  mesh.heroType = heroType;
+  if (!canReuse) {
+    if (reuseMesh) scene.remove(reuseMesh.root);
+    scene.add(mesh.root);
+  }
   const h = {
+    heroType,
     mesh,
-    x: -3.5,
+    x: heroType === 'superman' ? -1.5 : -3.5,
     y: 0,
-    z: 0.8,
+    z: heroType === 'superman' ? 1.8 : 0.6,
     vx: 0,
     vy: 0,
     vz: 0,
     facingAngle: Math.PI / 2,
-    hp: 220,
-    maxHp: 220,
+    hp: heroType === 'superman' ? 210 : 230,
+    maxHp: heroType === 'superman' ? 210 : 230,
     rage: 30,
     maxRage: 100,
-    speed: 7.4,
+    speed: heroType === 'superman' ? 8.4 : 7.4,
     state: 'idle', // idle, walk, punch, heavy, airslam, ult, hurt, block
     stateTimer: 0,
     comboStep: 0,
@@ -460,6 +482,7 @@ function spawnHulk(reuseMesh = null) {
     invuln: 0,
     animTime: 0,
     ultPhase: 0,
+    downed: false,
   };
   mesh.root.position.set(h.x, 0, h.z);
   mesh.bodyPivot.rotation.y = h.facingAngle;
@@ -467,8 +490,8 @@ function spawnHulk(reuseMesh = null) {
 }
 
 // Create Robber Entity
-function spawnEnemy(type, side) {
-  const scaleHp = game.endless ? 1 + Math.max(0, game.waveIndex - 3) * 0.16 : 1;
+function spawnEnemy(type, side, forcedNetId = null) {
+  const scaleHp = (game.endless ? 1 + Math.max(0, game.waveIndex - 3) * 0.16 : 1) * (isCoop ? 1.25 : 1);
   const specs = {
     mugger: { name: 'Trộm Vặt', hp: 66, speed: 4.0, damage: 11, range: 2.35, score: 130 },
     looter: { name: 'Trộm Túi Tiền', hp: 58, speed: 4.9, damage: 9, range: 2.1, score: 200 },
@@ -485,6 +508,7 @@ function spawnEnemy(type, side) {
 
   const maxHp = Math.round(s.hp * scaleHp);
   return {
+    netId: forcedNetId ?? enemySeqId++,
     type,
     name: s.name,
     mesh,
@@ -672,7 +696,7 @@ function triggerPunch() {
 
 function triggerHeavy() {
   const h = game.hulk;
-  if (!h || h.state === 'hurt' || h.state === 'ult' || h.state === 'heavy') return;
+  if (!h || h.downed || h.state === 'hurt' || h.state === 'ult' || h.state === 'heavy') return;
   if (h.y > 0.65) {
     triggerPunch();
     return;
@@ -680,11 +704,36 @@ function triggerHeavy() {
   if (h.heavyCd > 0) return;
 
   h.state = 'heavy';
-  h.stateTimer = 0.44;
-  h.heavyCd = 1.25;
+  h.stateTimer = 0.48;
+  h.heavyCd = h.heroType === 'superman' ? 1.05 : 1.25;
   h.attackId = nextAttackId++;
   h.attackActive = true;
   h.comboStep = 0;
+
+  if (h.heroType === 'superman') {
+    SFX.thunderclap();
+    if (game.time - game.lastClapVoice > 4.2) {
+      game.lastClapVoice = game.time;
+      playVoice('laser', false);
+    }
+    const fx = Math.sin(h.facingAngle);
+    const fz = Math.cos(h.facingAngle);
+    addPopup(h.x + fx * 2.2, 3.8, h.z + fz * 2.2, 'TIA NHIỆT!', '#f87171', 24);
+    spawnParticles(h.x + fx * 3.5, 2.3, h.z + fz * 3.5, '#ef4444', 14, 7);
+    game.shake = Math.max(game.shake, 0.35);
+    // Laser beam hits all robbers in a straight corridor up to 9.2 units!
+    for (const e of game.enemies) {
+      if (e.state === 'dead') continue;
+      const dx = e.x - h.x;
+      const dz = e.z - h.z;
+      const along = dx * fx + dz * fz;
+      const perp = Math.abs(dx * fz - dz * fx);
+      if (along > 0.3 && along < 9.4 && perp < 1.85) {
+        damageEnemy(e, 42, fx * 9.5, fz * 9.5, 6.5, true, 'CHÁY!');
+      }
+    }
+    return;
+  }
 
   SFX.thunderclap();
   if (game.time - game.lastClapVoice > 5.5) {
@@ -727,6 +776,22 @@ function triggerUlt() {
 
 function damageEnemy(enemy, dmg, knockX, knockZ, knockY, isHeavy, label) {
   if (enemy.state === 'dead') return;
+  if (isCoop && coop.role === 'guest') {
+    enemy.flashTimer = 0.14;
+    coop.send({ t: 'hit', id: enemy.netId, d: dmg, kx: knockX, kz: knockZ, ky: knockY, hvy: isHeavy, lbl: label });
+    const h = game.hulk;
+    const wasFull = h.rage >= h.maxRage;
+    h.rage = Math.min(h.maxRage, h.rage + (isHeavy ? 12 : 7.5));
+    if (!wasFull && h.rage >= h.maxRage && !game.rageFullSpoken) {
+      game.rageFullSpoken = true;
+      playVoice('rage_full', true);
+    }
+    spawnParticles(enemy.x, enemy.y + 1.5, enemy.z, isHeavy ? '#4ade80' : '#fde047', isHeavy ? 10 : 6, isHeavy ? 7 : 4);
+    addPopup(enemy.x, enemy.y + 2.9, enemy.z, label || `-${dmg}`, isHeavy ? '#4ade80' : '#fef08a', isHeavy ? 24 : 18);
+    if (isHeavy) SFX.heavyHit();
+    else SFX.hit();
+    return;
+  }
   enemy.hp -= dmg;
   enemy.flashTimer = 0.14;
   enemy.vx = knockX;
@@ -919,20 +984,21 @@ function updateGame(dt) {
 
   const h = game.hulk;
 
-  // Spawn enemies progressively (cap active to 5)
-  if (game.state === 'playing' && game.spawnQueue.length > 0) {
+  // Spawn enemies progressively (cap active to 5) — Host/solo only!
+  if ((!isCoop || coop.role === 'host') && game.state === 'playing' && game.spawnQueue.length > 0) {
     game.spawnTimer -= dt;
     const alive = game.enemies.filter((e) => e.state !== 'dead').length;
-    if (game.spawnTimer <= 0 && alive < 5) {
+    const cap = isCoop ? 7 : 5;
+    if (game.spawnTimer <= 0 && alive < cap) {
       const nextType = game.spawnQueue.shift();
       const side = Math.random() < 0.5 ? -1 : 1;
       game.enemies.push(spawnEnemy(nextType, side));
-      game.spawnTimer = 1.1;
+      game.spawnTimer = isCoop ? 0.9 : 1.1;
     }
   }
 
-  // Check Wave Clear / Victory
-  if (game.state === 'playing' && game.spawnQueue.length === 0 && game.enemies.length === 0) {
+  // Check Wave Clear / Victory (Host/solo only)
+  if ((!isCoop || coop.role === 'host') && game.state === 'playing' && game.spawnQueue.length === 0 && game.enemies.length === 0) {
     if (!game.endless && game.waveIndex >= WAVES.length - 1) {
       game.state = 'victory';
       SFX.wave();
@@ -1440,7 +1506,135 @@ function updateGame(dt) {
   camera.lookAt(game.camX * 0.92, 1.75, 0.2 + h.z * 0.22);
 
   updateEnvironment(game.time, { x: h.x, y: h.y, z: h.z }, h.rage >= h.maxRage);
+  updateCoopSync(dt);
   updateHUD();
+}
+
+// ==================== 2-PLAYER CO-OP SYNC & REVIVE ====================
+function updateCoopSync(dt) {
+  if (!isCoop || !coop.connected) return;
+  const h = game.hulk;
+  if (!h) return;
+
+  // Send local hero state (~25Hz)
+  netSendTimer -= dt;
+  if (netSendTimer <= 0) {
+    netSendTimer = 0.04;
+    coop.send({
+      t: 'p',
+      x: +h.x.toFixed(2),
+      y: +h.y.toFixed(2),
+      z: +h.z.toFixed(2),
+      fa: +h.facingAngle.toFixed(2),
+      st: h.state,
+      cs: h.comboStep,
+      hp: Math.round(h.hp),
+      mhp: h.maxHp,
+      dn: Boolean(h.downed),
+    });
+  }
+
+  // Smoothly animate remote teammate + update Ally mini HUD + check revive!
+  if (remotePlayer) {
+    const r = remotePlayer;
+    r.x += (r.tx - r.x) * Math.min(1, dt * 14);
+    r.y += (r.ty - r.y) * Math.min(1, dt * 14);
+    r.z += (r.tz - r.z) * Math.min(1, dt * 14);
+    let diff = r.tfa - r.facingAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    r.facingAngle += diff * Math.min(1, dt * 14);
+    r.animTime += dt;
+    r.stateTimer = 0.14;
+    animateHulk(r, dt);
+
+    // Update Ally mini HUD bar
+    const pct = Math.max(0, (r.hp / (r.maxHp || 220)) * 100);
+    allyHpFill.style.width = `${pct}%`;
+    allyHpText.textContent = r.downed ? 'NGÃ!' : String(Math.ceil(r.hp));
+    allyStatusEl.classList.toggle('hidden', !r.downed);
+
+    if (r.downed && !allyDownSpoken) {
+      allyDownSpoken = true;
+      playVoice('ally_down', true);
+    } else if (!r.downed) {
+      allyDownSpoken = false;
+    }
+
+    // Revive downed partner by standing close for 1.1s!
+    if (r.downed && !h.downed && Math.hypot(h.x - r.x, h.z - r.z) < 2.65) {
+      reviveTimer += dt;
+      if (reviveTimer >= 1.1) {
+        reviveTimer = 0;
+        r.downed = false;
+        coop.send({ t: 'revive' });
+        addPopup(r.x, 3.8, r.z, 'CỨU ĐỒNG ĐỘI!', '#4ade80', 25);
+        playVoice('ally_revived', true);
+      }
+    } else {
+      reviveTimer = 0;
+    }
+  }
+
+  // Host broadcasts authoritative enemies/score snapshot (~16Hz)
+  if (coop.role === 'host') {
+    worldSendTimer -= dt;
+    if (worldSendTimer <= 0) {
+      worldSendTimer = 0.06;
+      coop.send({
+        t: 'w',
+        w: game.waveIndex,
+        q: game.spawnQueue.length,
+        sc: game.score,
+        cb: game.combo,
+        s: game.state,
+        e: game.enemies.map((e) => ({
+          id: e.netId,
+          ty: e.type,
+          x: +e.x.toFixed(2),
+          y: +e.y.toFixed(2),
+          z: +e.z.toFixed(2),
+          fa: +e.facingAngle.toFixed(2),
+          hp: Math.round(e.hp),
+          mh: e.maxHp,
+          st: e.state,
+        })),
+      });
+    }
+  }
+}
+
+function applyWorldSnapshot(snap) {
+  game.waveIndex = snap.w;
+  game.score = snap.sc;
+  game.combo = snap.cb;
+  if (snap.s === 'victory' && game.state !== 'victory') {
+    game.state = 'victory';
+    playVoice('victory', true);
+    showOverlay('CHIẾN THẮNG!', 'HAI BỐ CON QUÁ ĐỈNH!', 'Hulk và Superman đã đập tan toàn bộ băng trộm bảo vệ thành phố!', true, 'CHƠI LẠI', false);
+  }
+  const seen = new Set();
+  for (const es of snap.e || []) {
+    seen.add(es.id);
+    let local = game.enemies.find((en) => en.netId === es.id);
+    if (!local) {
+      local = spawnEnemy(es.ty, 1, es.id);
+      game.enemies.push(local);
+    }
+    local.x = es.x;
+    local.y = es.y;
+    local.z = es.z;
+    local.facingAngle = es.fa;
+    local.hp = es.hp;
+    local.maxHp = es.mh;
+    local.state = es.st;
+  }
+  for (let i = game.enemies.length - 1; i >= 0; i--) {
+    if (!seen.has(game.enemies[i].netId)) {
+      scene.remove(game.enemies[i].mesh.root);
+      game.enemies.splice(i, 1);
+    }
+  }
 }
 
 // ==================== PROCEDURAL 3D ANIMATIONS ====================
@@ -1505,6 +1699,46 @@ function animateHulk(h, dt = 0.016) {
   }
 
   const walk = h.state === 'walk' ? Math.sin(h.animTime * 13) : 0;
+
+  // Downed kneel posture in Co-op
+  if (h.downed) {
+    m.bodyPivot.rotation.x = -0.65;
+    m.bodyPivot.position.y = 0.35;
+    if (m.laserGroup) m.laserGroup.visible = false;
+    return;
+  }
+  m.bodyPivot.rotation.x = 0;
+
+  // --- SUPERMAN GLB HERO (Hover, Supersonic Flight, Heat Vision Laser, Sonic Slam!) ---
+  if (m.heroType === 'superman') {
+    const hover = 0.28 + Math.sin(game.time * 4.5 + h.x) * 0.14;
+    m.bodyPivot.position.y = h.y + hover;
+    if (m.laserGroup) {
+      m.laserGroup.visible = h.state === 'heavy';
+      if (h.state === 'heavy') {
+        m.laserGroup.scale.set(1 + Math.sin(game.time * 40) * 0.15, 1 + Math.sin(game.time * 40) * 0.15, 1);
+      }
+    }
+    const targetVisual = m.glbRoot || m.fallbackGroup;
+    if (targetVisual) {
+      targetVisual.rotation.set(0, 0, 0);
+      if (h.state === 'walk') {
+        targetVisual.rotation.x = 0.28; // heroic flight lean forward!
+      } else if (h.state === 'punch') {
+        const p = Math.max(0, Math.min(1, 1 - h.stateTimer / (h.comboStep === 3 ? 0.38 : 0.28)));
+        const swing = Math.sin(p * Math.PI);
+        targetVisual.rotation.x = (h.comboStep === 3 ? -0.22 : 0.42) * swing;
+        targetVisual.rotation.y = (h.comboStep === 1 ? -0.35 : 0.35) * swing;
+      } else if (h.state === 'heavy') {
+        targetVisual.rotation.x = 0.12;
+      } else if (h.state === 'ult' || h.state === 'airslam') {
+        targetVisual.rotation.x = h.y < 1.25 ? 0.55 : -0.28;
+      } else if (h.state === 'hurt') {
+        targetVisual.rotation.x = -0.32;
+      }
+    }
+    return;
+  }
 
   // --- REAL SKETCHFAB GLB HULK (Mixamo rig + embedded Idle animation + char-space combat!) ---
   if (m.isGLB && m.glbRoot) {

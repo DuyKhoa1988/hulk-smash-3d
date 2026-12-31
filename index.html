@@ -30,6 +30,7 @@
     />
     <link rel="stylesheet" href="./style.css" />
 
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
     <script type="importmap">
       {
         "imports": {
@@ -59,7 +60,7 @@
           </div>
           <div class="hero-bars">
             <div class="bar-label-row">
-              <span class="hero-name">HULK 3D</span>
+              <span id="hero-name" class="hero-name">HULK 3D</span>
               <span id="hp-text" class="bar-val">220 / 220</span>
             </div>
             <div class="bar-track hp-track">
@@ -105,7 +106,19 @@
       </header>
 
       <!-- Subtle Version Badge -->
-      <div id="version-pill" class="version-pill" aria-label="Phiên bản game">v1.4.1</div>
+      <div id="version-pill" class="version-pill" aria-label="Phiên bản game">v2.0.0</div>
+
+      <!-- Co-op Partner Mini HUD (only visible in 2-player mode) -->
+      <div id="ally-hud" class="ally-hud glass-panel hidden">
+        <div class="ally-row">
+          <span id="ally-name" class="ally-name">SUPERMAN</span>
+          <span id="ally-hp-text" class="bar-val">200</span>
+        </div>
+        <div class="bar-track ally-track">
+          <div id="ally-hp-fill" class="bar-fill ally-fill" style="width: 100%"></div>
+        </div>
+        <div id="ally-status" class="ally-status hidden">⚠️ CẦN CỨU DẬY!</div>
+      </div>
 
       <!-- Live Combo Badge -->
       <div id="combo-badge" class="combo-badge hidden" aria-live="polite">
@@ -192,6 +205,19 @@
             tung liên hoàn đấm, Vỗ Tay Sấm và tuyệt chiêu <strong>HULK SMASH</strong> đánh bay tất cả!
           </p>
 
+          <div id="hero-picker" class="hero-picker">
+            <button id="pick-hulk" class="hero-opt active" type="button">
+              <span class="ho-ico">💪</span>
+              <span class="ho-name">HULK</span>
+              <span class="ho-sub">Bé Mango</span>
+            </button>
+            <button id="pick-superman" class="hero-opt" type="button">
+              <span class="ho-ico">🦸</span>
+              <span class="ho-name">SUPERMAN</span>
+              <span class="ho-sub">Tia Nhiệt</span>
+            </button>
+          </div>
+
           <div id="ov-stats" class="ov-stats hidden">
             <div class="stat-card">
               <span class="stat-lbl">Điểm số</span>
@@ -209,7 +235,7 @@
 
           <div class="ov-buttons">
             <button id="btn-start" class="cta-btn cta-primary" type="button">
-              👊 BẮT ĐẦU CHIẾN ĐẤU
+              👊 CHƠI 1 NGƯỜI
             </button>
             <button id="btn-open-guide" class="cta-btn cta-guide" type="button">
               💗 MẸ KIỀU HƯỚNG DẪN
@@ -219,10 +245,20 @@
             </button>
           </div>
 
-          <div class="ov-tip">
-            📱 Mẹo đặt icon ngoài màn hình: Mở Safari → <strong>Chia sẻ</strong> → <strong>Thêm vào MH chính</strong>
+          <div id="coop-box" class="coop-box">
+            <div class="coop-title">👨‍👧 CHƠI 2 NGƯỜI (iPad + iPhone)</div>
+            <div class="coop-controls">
+              <button id="btn-coop-host" class="coop-btn coop-host" type="button">TẠO PHÒNG</button>
+              <input id="coop-code-input" class="coop-input" type="tel" inputmode="numeric" maxlength="4" placeholder="4 số" aria-label="Mã phòng 4 số" />
+              <button id="btn-coop-join" class="coop-btn coop-join" type="button">VÀO PHÒNG</button>
+            </div>
+            <div id="coop-status" class="coop-status hidden"></div>
           </div>
-          <div class="ov-version">Phiên bản <strong>v1.4.1</strong> • 31/12/2026 12:47</div>
+
+          <div class="ov-tip">
+            📱 Đặt icon: Safari → <strong>Chia sẻ</strong> → <strong>Thêm vào MH chính</strong>
+          </div>
+          <div class="ov-version">Phiên bản <strong>v2.0.0</strong> • 31/12/2026 14:25</div>
         </div>
       </div>
 

@@ -342,6 +342,195 @@ function ensureHulkGLTFLoaded(cb) {
   return handle;
 }
 
+// ==================== SUPERMAN 3D GLB + HEAT VISION ====================
+let cachedSupermanGLTF = null;
+let supermanGLTFSubscribers = [];
+let supermanLoadingStarted = false;
+
+function ensureSupermanGLTFLoaded(cb) {
+  if (cachedSupermanGLTF) {
+    cb(cachedSupermanGLTF);
+    return;
+  }
+  supermanGLTFSubscribers.push(cb);
+  if (supermanLoadingStarted) return;
+  supermanLoadingStarted = true;
+  gltfLoader.load(
+    './superman_justice_league_heroes.glb',
+    (gltf) => {
+      cachedSupermanGLTF = gltf;
+      const subs = supermanGLTFSubscribers.splice(0, supermanGLTFSubscribers.length);
+      for (const fn of subs) fn(gltf);
+    },
+    undefined,
+    (err) => {
+      console.warn('Could not load ./superman_justice_league_heroes.glb:', err);
+      supermanLoadingStarted = false;
+    }
+  );
+}
+
+export function createSupermanMesh() {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  // Ground Contact Shadow
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.95, 20),
+    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.34, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  root.add(shadow);
+
+  // Blue-Gold Hero Rage Ring on ground
+  const rageRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.08, 1.4, 28),
+    new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    })
+  );
+  rageRing.rotation.x = -Math.PI / 2;
+  rageRing.position.y = 0.06;
+  root.add(rageRing);
+
+  // Steel Shield Dome (Block)
+  const shield = new THREE.Mesh(
+    new THREE.SphereGeometry(1.55, 20, 16),
+    new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0,
+      wireframe: true,
+    })
+  );
+  shield.position.y = 1.65;
+  bodyPivot.add(shield);
+
+  // Dual Red Heat Vision Laser Beams (shoot straight along +Z in bodyPivot space!)
+  const laserGroup = new THREE.Group();
+  laserGroup.position.set(0, 2.75, 0.38);
+  laserGroup.visible = false;
+  const laserGeo = new THREE.CylinderGeometry(0.065, 0.11, 9.2, 8);
+  laserGeo.rotateX(Math.PI / 2);
+  laserGeo.translate(0, 0, 4.6);
+  const laserMat = new THREE.MeshBasicMaterial({
+    color: '#ef4444',
+    transparent: true,
+    opacity: 0.92,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+  const coreGeo = new THREE.CylinderGeometry(0.025, 0.04, 9.2, 6);
+  coreGeo.rotateX(Math.PI / 2);
+  coreGeo.translate(0, 0, 4.6);
+  for (const ex of [-0.11, 0.11]) {
+    const outer = new THREE.Mesh(laserGeo, laserMat);
+    outer.position.x = ex;
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.x = ex;
+    laserGroup.add(outer, core);
+  }
+  bodyPivot.add(laserGroup);
+
+  // Lightweight fallback Superman while GLB loads
+  const fallbackGroup = new THREE.Group();
+  const suitMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.45 });
+  const capeMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.65, side: THREE.DoubleSide });
+  const fbBody = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.5, 0.65), suitMat);
+  fbBody.position.y = 1.6;
+  const fbHead = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), new THREE.MeshStandardMaterial({ color: '#f1c27d' }));
+  fbHead.position.y = 2.65;
+  const fbCape = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.85, 0.12), capeMat);
+  fbCape.position.set(0, 1.45, -0.45);
+  fbCape.rotation.x = 0.22;
+  fallbackGroup.add(fbBody, fbHead, fbCape);
+  bodyPivot.add(fallbackGroup);
+
+  const handle = {
+    heroType: 'superman',
+    root,
+    bodyPivot,
+    torsoPivot: fallbackGroup,
+    headGroup: fbHead,
+    leftArm: null,
+    rightArm: null,
+    leftLeg: null,
+    rightLeg: null,
+    shadow,
+    rageRing,
+    shield,
+    laserGroup,
+    materials: [suitMat, capeMat],
+    isGLB: false,
+    mixer: null,
+    bones: null,
+    glbRoot: null,
+    fallbackGroup,
+  };
+
+  ensureSupermanGLTFLoaded((gltf) => {
+    if (handle.isGLB) return;
+    // Clone scene so both local and remote Superman instances work if ever needed
+    const model = gltf.scene.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.scale.setScalar(1);
+
+    // Measure & normalize to heroic height (~3.4 units) grounded near road
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const targetHeight = 3.45;
+    const scale = size.y > 0.001 ? targetHeight / size.y : 0.18;
+    model.scale.setScalar(scale);
+
+    const scaledBox = new THREE.Box3().setFromObject(model);
+    const scaledCenter = new THREE.Vector3();
+    scaledBox.getCenter(scaledCenter);
+    model.position.x -= scaledCenter.x;
+    model.position.z -= scaledCenter.z;
+    model.position.y -= scaledBox.min.y;
+
+    const glbMaterials = [];
+    model.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.frustumCulled = false;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let i = 0; i < mats.length; i++) {
+          const mat = mats[i] ? mats[i].clone() : null;
+          if (!mat) continue;
+          if (typeof mat.roughness === 'number') mat.roughness = Math.min(mat.roughness, 0.68);
+          if (!mat.emissive) mat.emissive = new THREE.Color('#000000');
+          if (Array.isArray(obj.material)) obj.material[i] = mat;
+          else obj.material = mat;
+          glbMaterials.push(mat);
+        }
+      }
+    });
+
+    const glbWrapper = new THREE.Group();
+    glbWrapper.add(model);
+    fallbackGroup.visible = false;
+    bodyPivot.add(glbWrapper);
+
+    // Align laser origin cleanly at eye height
+    laserGroup.position.set(0, targetHeight * 0.82, 0.35);
+
+    handle.isGLB = true;
+    handle.glbRoot = glbWrapper;
+    handle.materials = glbMaterials;
+  });
+
+  return handle;
+}
+
 // ==================== ARTICULATED 3D ROBBERS ====================
 export function createEnemyMesh(type) {
   const root = new THREE.Group();

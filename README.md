@@ -38,3 +38,4 @@ Mở trình duyệt tại `http://localhost:8080`.
 ## Credits (Ghi nguồn)
 
 - **3D Hulk Model (`hulk.glb`):** *"Hulk"* by [shreyhaldkar0](https://sketchfab.com/shreyhaldkar0) — licensed under [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) ([Sketchfab source](https://sketchfab.com/3d-models/hulk-96274605878d4a4e9c2b964fd5bd9ee1)).
+- **3D Superman Model (`superman_justice_league_heroes.glb`):** *"Superman (Justice League Heroes)"* by [linkuei](https://sketchfab.com/linkuei) — licensed under [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) ([Sketchfab source](https://sketchfab.com/3d-models/superman-justice-league-heroes-3f91d07546f6453db5c65332a2c490ee)).

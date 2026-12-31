@@ -23,6 +23,14 @@ const VOICE_FILES = {
   gameover: './audio/gameover.mp3',
   sound_on: './audio/sound_on.mp3',
   guide_me_kieu: './audio/guide_me_kieu.mp3',
+  coop_host: './audio/coop_host.mp3',
+  coop_joined: './audio/coop_joined.mp3',
+  pick_hulk: './audio/pick_hulk.mp3',
+  pick_superman: './audio/pick_superman.mp3',
+  laser: './audio/laser.mp3',
+  ally_down: './audio/ally_down.mp3',
+  ally_revived: './audio/ally_revived.mp3',
+  coop_error: './audio/coop_error.mp3',
 };
 
 let audioCtx = null;
