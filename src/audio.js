@@ -6,6 +6,8 @@ const VOICE_FILES = {
   wave2: './audio/wave2.mp3',
   wave3: './audio/wave3.mp3',
   boss: './audio/boss.mp3',
+  wave5: './audio/wave5.mp3',
+  wave6: './audio/wave6.mp3',
   wave_endless: './audio/wave_endless.mp3',
   wave_clear: './audio/wave_clear.mp3',
   rage_full: './audio/rage_full.mp3',

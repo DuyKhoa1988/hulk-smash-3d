@@ -268,6 +268,99 @@ coop.onConnected = (role, code) => {
   }
 };
 
+function emitCoopFx(kind, x, y, z, fa, heroType, extra = 0) {
+  if (!isCoop || !coop.connected) return;
+  coop.send({
+    t: 'fx',
+    k: kind,
+    x: +x.toFixed(2),
+    y: +y.toFixed(2),
+    z: +z.toFixed(2),
+    fa: +fa.toFixed(2),
+    ht: heroType,
+    ex: extra,
+  });
+}
+
+function playRemoteFx(d) {
+  const fx = Math.sin(d.fa);
+  const fz = Math.cos(d.fa);
+  const isSup = d.ht === 'superman';
+  if (remotePlayer) {
+    remotePlayer.tx = d.x;
+    remotePlayer.ty = d.y;
+    remotePlayer.tz = d.z;
+    remotePlayer.tfa = d.fa;
+  }
+
+  if (d.k === 'punch') {
+    if (remotePlayer) {
+      remotePlayer.state = 'punch';
+      remotePlayer.comboStep = d.ex || 1;
+      remotePlayer.stateTimer = d.ex === 3 ? 0.38 : 0.28;
+    }
+    SFX.swing();
+    spawnParticles(d.x + fx * 1.6, d.y + 1.8, d.z + fz * 1.6, isSup ? '#38bdf8' : '#fde047', 6, 4.5);
+  } else if (d.k === 'clap') {
+    if (remotePlayer) {
+      remotePlayer.state = 'heavy';
+      remotePlayer.stateTimer = 0.48;
+    }
+    SFX.thunderclap();
+    const px = d.x + fx * 1.9;
+    const pz = d.z + fz * 1.9;
+    addShockwave(px, pz, 5.2, '#86efac');
+    spawnParticles(px, 1.8, pz, '#bbf7d0', 18, 8);
+    addPopup(px, 3.6, pz, 'VỖ TAY SẤM!', '#86efac', 22);
+    game.shake = Math.max(game.shake, 0.35);
+  } else if (d.k === 'laser') {
+    if (remotePlayer) {
+      remotePlayer.state = 'heavy';
+      remotePlayer.stateTimer = 0.52;
+      remotePlayer.laserTimer = 0.52;
+    }
+    SFX.thunderclap();
+    addPopup(d.x + fx * 2.2, 3.8, d.z + fz * 2.2, 'TIA NHIỆT!', '#f87171', 24);
+    spawnParticles(d.x + fx * 3.8, 2.3, d.z + fz * 3.8, '#ef4444', 16, 7);
+    game.shake = Math.max(game.shake, 0.28);
+  } else if (d.k === 'airslam') {
+    SFX.heavyHit();
+    game.shake = Math.max(game.shake, 0.65);
+    addCrater(d.x, d.z, 3.6);
+    addShockwave(d.x, d.z, 5.8, isSup ? '#38bdf8' : '#4ade80');
+    spawnParticles(d.x, 0.4, d.z, '#94a3b8', 16, 8);
+    addPopup(d.x, 3.4, d.z, 'ĐẬP THIÊN THẠCH!', isSup ? '#38bdf8' : '#4ade80', 24);
+  } else if (d.k === 'ult_jump') {
+    if (remotePlayer) {
+      remotePlayer.state = 'ult';
+      remotePlayer.stateTimer = 0.85;
+    }
+    SFX.jump();
+    addPopup(d.x, 4.2, d.z, isSup ? 'SUPERMAN SMASH!!!' : 'HULK SMASH!!!', isSup ? '#38bdf8' : '#4ade80', 32);
+  } else if (d.k === 'ult_land') {
+    SFX.smashUlt();
+    game.shake = Math.max(game.shake, 1.0);
+    flashScreen(isSup ? '#38bdf8' : '#4ade80', 0.35);
+    addCrater(d.x, d.z, 5.4);
+    addShockwave(d.x, d.z, 11.5, isSup ? '#38bdf8' : '#4ade80');
+    addShockwave(d.x, d.z, 8.2, '#fef08a');
+    spawnParticles(d.x, 0.5, d.z, isSup ? '#38bdf8' : '#4ade80', 30, 11);
+    spawnParticles(d.x, 0.5, d.z, '#94a3b8', 18, 9);
+    addPopup(d.x, 4.0, d.z, 'RẦM!!!', isSup ? '#38bdf8' : '#4ade80', 38);
+  }
+}
+
+function sendCoopEnd(outcome) {
+  if (!isCoop || !coop.connected) return;
+  coop.send({
+    t: 'end',
+    o: outcome,
+    sc: game.score,
+    kl: game.kills,
+    mc: game.maxCombo,
+  });
+}
+
 coop.onData = (data) => {
   if (!data || !data.t) return;
   if (data.t === 'hello' && coop.role === 'host') {
@@ -280,13 +373,51 @@ coop.onData = (data) => {
     startCoopMatch(data.guestHero, data.hostHero);
   } else if (data.t === 'restart' && coop.role === 'guest') {
     startNewGame(false);
+  } else if (data.t === 'endless' && coop.role === 'guest') {
+    startNewGame(true);
+  } else if (data.t === 'fx') {
+    playRemoteFx(data);
+  } else if (data.t === 'end') {
+    game.score = data.sc ?? game.score;
+    game.kills = data.kl ?? game.kills;
+    game.maxCombo = data.mc ?? game.maxCombo;
+    if (data.o === 'victory' && game.state !== 'victory') {
+      game.state = 'victory';
+      SFX.wave();
+      playVoice('victory', true);
+      showOverlay(
+        'CHIẾN THẮNG VẺ VANG!',
+        'HAI BỐ CON QUÁ ĐỈNH!',
+        'Hulk và Superman đã đập tan toàn bộ <strong>6 đợt băng trộm</strong> cùng Song Trùm Bố Già Sắt! Thử sức tiếp ở Chế Độ Vô Tận nhé!',
+        true,
+        '🔄 CHƠI LẠI TỪ ĐẦU',
+        coop.role === 'host'
+      );
+    } else if (data.o === 'gameover' && game.state !== 'gameover') {
+      game.state = 'gameover';
+      playVoice('gameover', true);
+      showOverlay(
+        'THẤT BẠI',
+        'CẢ HAI BỐ CON ĐỀU BỊ NGÃ!',
+        'Băng trộm quá đông! Bấm chơi lại để Hulk & Superman phục thù nhé!',
+        true,
+        '👊 CHIẾN ĐẤU LẠI',
+        false
+      );
+    }
   } else if (data.t === 'p' && remotePlayer) {
     remotePlayer.tx = data.x;
     remotePlayer.ty = data.y;
     remotePlayer.tz = data.z;
     remotePlayer.tfa = data.fa;
-    remotePlayer.state = data.st;
-    remotePlayer.comboStep = data.cs || 0;
+    // Preserve active local FX stateTimer until it finishes so remote punches/lasers never cut short
+    if (!remotePlayer.laserTimer || remotePlayer.laserTimer <= 0) {
+      if (data.st !== remotePlayer.state) {
+        remotePlayer.state = data.st;
+        remotePlayer.stateTimer = data.st === 'punch' ? (data.cs === 3 ? 0.38 : 0.28) : (data.st === 'heavy' ? 0.48 : 0.25);
+      }
+      remotePlayer.comboStep = data.cs || 0;
+    }
     remotePlayer.hp = data.hp;
     remotePlayer.maxHp = data.mhp || 220;
     remotePlayer.downed = Boolean(data.dn);
@@ -344,27 +475,49 @@ overlay.addEventListener('pointerdown', (e) => {
   }
 });
 
-// Waves Configuration
+// Waves Configuration (6 escalating stages — Waves 5 & 6 feature more & stronger enemies!)
 const WAVES = [
   {
     title: 'ĐỢT 1: ĐỘT KÍCH NGÂN HÀNG',
     sub: 'Ngăn chặn lũ trộm vặt vừa phá két sắt!',
     enemies: ['mugger', 'mugger', 'looter', 'mugger'],
+    hpScale: 1.0,
+    dmgScale: 1.0,
   },
   {
     title: 'ĐỢT 2: BĂNG ĐẢNG HẺM TỐI',
     sub: 'Coi chừng tên trộm ném bom và gã đô con!',
     enemies: ['mugger', 'looter', 'bomber', 'bruiser', 'mugger', 'looter'],
+    hpScale: 1.0,
+    dmgScale: 1.0,
   },
   {
     title: 'ĐỢT 3: TỨ ĐẠI ĐẠO CHÍCH',
     sub: 'Chúng kéo thêm viện binh hung hãn hơn!',
     enemies: ['bruiser', 'bomber', 'looter', 'mugger', 'bruiser', 'bomber', 'looter', 'mugger'],
+    hpScale: 1.08,
+    dmgScale: 1.05,
   },
   {
     title: 'ĐỢT 4: TRÙM BỐ GIÀ SẮT',
-    sub: 'Hạ gục tên trùm khổng lồ để bảo vệ thành phố!',
+    sub: 'Hạ gục tên trùm khổng lồ để tiến tiếp!',
     enemies: ['boss', 'mugger', 'looter', 'bomber', 'bruiser'],
+    hpScale: 1.12,
+    dmgScale: 1.1,
+  },
+  {
+    title: 'ĐỢT 5: ĐẠI ĐỘI BĂNG ĐẢNG THÉP',
+    sub: 'Quái cực đông và trâu hơn nhiều — cẩn thận bom!',
+    enemies: ['bruiser', 'bomber', 'bruiser', 'looter', 'bomber', 'boss', 'mugger', 'bruiser', 'bomber', 'looter'],
+    hpScale: 1.32,
+    dmgScale: 1.2,
+  },
+  {
+    title: 'ĐỢT 6: TRẬN CHIẾN CUỐI — SONG TRÙM!',
+    sub: '2 Trùm Bố Già Sắt + đội quân tinh nhuệ — đánh hết sức!',
+    enemies: ['boss', 'bruiser', 'bomber', 'looter', 'bruiser', 'bomber', 'boss', 'bruiser', 'bomber', 'looter', 'bruiser', 'bomber'],
+    hpScale: 1.5,
+    dmgScale: 1.3,
   },
 ];
 
@@ -675,7 +828,14 @@ function spawnHulk(reuseMesh = null, heroType = selectedHero) {
 
 // Create Robber Entity
 function spawnEnemy(type, side, forcedNetId = null) {
-  const scaleHp = (game.endless ? 1 + Math.max(0, game.waveIndex - 3) * 0.16 : 1) * (isCoop ? 1.25 : 1);
+  const waveDef = WAVES[game.waveIndex];
+  const baseHpScale = waveDef
+    ? (waveDef.hpScale || 1)
+    : 1.55 + Math.max(0, game.waveIndex - WAVES.length + 1) * 0.18;
+  const baseDmgScale = waveDef
+    ? (waveDef.dmgScale || 1)
+    : 1.32 + Math.max(0, game.waveIndex - WAVES.length + 1) * 0.08;
+  const scaleHp = baseHpScale * (isCoop ? 1.25 : 1);
   const specs = {
     mugger: { name: 'Trộm Vặt', hp: 66, speed: 4.0, damage: 11, range: 2.35, score: 130 },
     looter: { name: 'Trộm Túi Tiền', hp: 58, speed: 4.9, damage: 9, range: 2.1, score: 200 },
@@ -691,6 +851,7 @@ function spawnEnemy(type, side, forcedNetId = null) {
   scene.add(mesh.root);
 
   const maxHp = Math.round(s.hp * scaleHp);
+  const scaledDmg = Math.round(s.damage * baseDmgScale);
   return {
     netId: forcedNetId ?? enemySeqId++,
     type,
@@ -706,7 +867,7 @@ function spawnEnemy(type, side, forcedNetId = null) {
     hp: maxHp,
     maxHp,
     speed: s.speed,
-    damage: s.damage,
+    damage: scaledDmg,
     range: s.range,
     score: s.score,
     state: 'approach', // approach, windup, attack, charge, hurt, knockdown, dead
@@ -754,7 +915,7 @@ function startNewGame(endless = false) {
   clearEntities(Boolean(existingMesh));
   game.state = 'playing';
   game.endless = endless;
-  game.waveIndex = endless ? 4 : 0;
+  game.waveIndex = endless ? WAVES.length : 0;
   if (!endless) {
     game.score = 0;
     game.kills = 0;
@@ -768,7 +929,15 @@ function startNewGame(endless = false) {
   game.lastClapVoice = 0;
   game.hitStop = 0;
   game.shake = 0;
+  allyDownSpoken = false;
+  reviveTimer = 0;
   game.hulk = spawnHulk(existingMesh);
+  if (isCoop && remotePlayer) {
+    remotePlayer.downed = false;
+    remotePlayer.hp = remotePlayer.maxHp || 220;
+    remotePlayer.state = 'idle';
+    remotePlayer.laserTimer = 0;
+  }
   game.camX = game.hulk.x * 0.45;
   hideOverlay();
   btnPause.textContent = '⏸️';
@@ -783,10 +952,10 @@ function beginWave(idx, speakStart = false) {
     waveDef = WAVES[idx];
     game.spawnQueue = [...waveDef.enemies];
   } else {
-    const count = 6 + Math.min(8, idx - 2);
+    const count = 8 + Math.min(8, idx - WAVES.length + 2);
     const pool = ['mugger', 'looter', 'bruiser', 'bomber'];
     const list = [];
-    if (idx % 2 === 1) list.push('boss');
+    if (idx % 2 === 0) list.push('boss');
     for (let i = list.length; i < count; i++) {
       list.push(pool[Math.floor(Math.random() * pool.length)]);
     }
@@ -808,6 +977,10 @@ function beginWave(idx, speakStart = false) {
     playVoice('wave2', true);
   } else if (idx === 2) {
     playVoice('wave3', true);
+  } else if (idx === 4) {
+    playVoice('wave5', true);
+  } else if (idx === 5) {
+    playVoice('wave6', true);
   } else if (waveDef.enemies.includes('boss')) {
     playVoice('boss', true);
   } else {
@@ -837,10 +1010,17 @@ function togglePause() {
 }
 
 btnStart.addEventListener('click', () => {
-  if (game.state === 'paused') togglePause();
-  else startNewGame(false);
+  if (game.state === 'paused') {
+    togglePause();
+  } else {
+    if (isCoop && coop.role === 'host') coop.send({ t: 'restart' });
+    startNewGame(false);
+  }
 });
-btnEndless.addEventListener('click', () => startNewGame(true));
+btnEndless.addEventListener('click', () => {
+  if (isCoop && coop.role === 'host') coop.send({ t: 'endless' });
+  startNewGame(true);
+});
 btnPause.addEventListener('click', togglePause);
 btnRestart.addEventListener('click', () => {
   if (isCoop && coop.role === 'host') coop.send({ t: 'restart' });
@@ -898,6 +1078,7 @@ function triggerPunch() {
   h.vx = forwardX * lunge;
   h.vz = forwardZ * lunge;
   SFX.swing();
+  emitCoopFx('punch', h.x, h.y, h.z, h.facingAngle, h.heroType, h.comboStep);
 }
 
 function triggerHeavy() {
@@ -920,6 +1101,7 @@ function triggerHeavy() {
 
   if (h.heroType === 'superman') {
     SFX.thunderclap();
+    emitCoopFx('laser', h.x, h.y, h.z, h.facingAngle, h.heroType);
     if (game.time - game.lastClapVoice > 4.2) {
       game.lastClapVoice = game.time;
       playVoice('laser', false);
@@ -944,6 +1126,7 @@ function triggerHeavy() {
   }
 
   SFX.thunderclap();
+  emitCoopFx('clap', h.x, h.y, h.z, h.facingAngle, h.heroType);
   if (game.time - game.lastClapVoice > 5.5) {
     game.lastClapVoice = game.time;
     playVoice('clap', false);
@@ -981,6 +1164,7 @@ function triggerUlt() {
   addPopup(h.x, 4.2, h.z, isSup ? 'SUPERMAN SMASH!!!' : 'HULK SMASH!!!', isSup ? '#38bdf8' : '#4ade80', 34);
   SFX.jump();
   playVoice('smash', true);
+  emitCoopFx('ult_jump', h.x, h.y, h.z, h.facingAngle, h.heroType);
 }
 
 function damageEnemy(enemy, dmg, knockX, knockZ, knockY, isHeavy, label) {
@@ -1126,16 +1310,28 @@ function damageHulk(dmg, fromX, fromZ) {
   addPopup(h.x, 3.6, h.z, `-${dmg}`, '#f87171', 23);
 
   if (h.hp <= 0) {
-    game.state = 'gameover';
-    playVoice('gameover', true);
-    showOverlay(
-      'THẤT BẠI',
-      'HULK BỊ HẠ GỤC!',
-      'Băng trộm quá đông! Hãy dùng <strong>Gồng cơ Đỡ (I)</strong> để tích Nộ thật nhanh và tung tuyệt chiêu <strong>HULK SMASH (U)</strong> nhé!',
-      true,
-      '👊 CHIẾN ĐẤU LẠI',
-      false
-    );
+    if (isCoop && remotePlayer && !remotePlayer.downed) {
+      h.downed = true;
+      h.hp = 0;
+      h.state = 'hurt';
+      addPopup(h.x, 3.8, h.z, 'BỊ NGÃ! ĐỢI ĐỒNG ĐỘI CỨU!', '#fb923c', 22);
+      playVoice('ally_down', true);
+    } else {
+      h.downed = true;
+      game.state = 'gameover';
+      if (isCoop) sendCoopEnd('gameover');
+      playVoice('gameover', true);
+      showOverlay(
+        'THẤT BẠI',
+        isCoop ? 'CẢ HAI BỐ CON ĐỀU BỊ NGÃ!' : `${h.heroType === 'superman' ? 'SUPERMAN' : 'HULK'} BỊ HẠ GỤC!`,
+        isCoop
+          ? 'Băng trộm quá đông! Bấm chơi lại để Hulk & Superman phục thù nhé!'
+          : 'Băng trộm quá đông! Hãy dùng <strong>Gồng cơ Đỡ (I)</strong> để tích Nộ thật nhanh và tung tuyệt chiêu <strong>SMASH (U)</strong> nhé!',
+        true,
+        '👊 CHIẾN ĐẤU LẠI',
+        false
+      );
+    }
   }
 }
 
@@ -1193,16 +1389,16 @@ function updateGame(dt) {
 
   const h = game.hulk;
 
-  // Spawn enemies progressively (cap active to 5) — Host/solo only!
+  // Spawn enemies progressively (higher cap on Waves 5-6 for epic crowd battles) — Host/solo only!
   if ((!isCoop || coop.role === 'host') && game.state === 'playing' && game.spawnQueue.length > 0) {
     game.spawnTimer -= dt;
     const alive = game.enemies.filter((e) => e.state !== 'dead').length;
-    const cap = isCoop ? 7 : 5;
+    const cap = isCoop ? (game.waveIndex >= 4 ? 8 : 7) : (game.waveIndex >= 4 ? 6 : 5);
     if (game.spawnTimer <= 0 && alive < cap) {
       const nextType = game.spawnQueue.shift();
       const side = Math.random() < 0.5 ? -1 : 1;
       game.enemies.push(spawnEnemy(nextType, side));
-      game.spawnTimer = isCoop ? 0.9 : 1.1;
+      game.spawnTimer = game.waveIndex >= 4 ? (isCoop ? 0.72 : 0.88) : (isCoop ? 0.9 : 1.1);
     }
   }
 
@@ -1210,12 +1406,15 @@ function updateGame(dt) {
   if ((!isCoop || coop.role === 'host') && game.state === 'playing' && game.spawnQueue.length === 0 && game.enemies.length === 0) {
     if (!game.endless && game.waveIndex >= WAVES.length - 1) {
       game.state = 'victory';
+      if (isCoop) sendCoopEnd('victory');
       SFX.wave();
       playVoice('victory', true);
       showOverlay(
         'CHIẾN THẮNG VẺ VANG!',
-        'THÀNH PHỐ ĐÃ AN TOÀN!',
-        'Siêu anh hùng Hulk đã đập tan toàn bộ băng trộm cùng <strong>Trùm Bố Già Sắt</strong>! Thử sức tiếp ở Chế Độ Vô Tận nhé!',
+        isCoop ? 'HAI BỐ CON QUÁ ĐỈNH!' : 'THÀNH PHỐ ĐÃ AN TOÀN!',
+        isCoop
+          ? 'Hulk và Superman đã đập tan toàn bộ <strong>6 đợt băng trộm</strong> cùng Song Trùm Bố Già Sắt! Thử sức tiếp ở Chế Độ Vô Tận nhé!'
+          : 'Siêu anh hùng đã đập tan toàn bộ <strong>6 đợt băng trộm</strong> cùng <strong>Song Trùm Bố Già Sắt</strong>! Thử sức tiếp ở Chế Độ Vô Tận nhé!',
         true,
         '🔄 CHƠI LẠI TỪ ĐẦU',
         true
@@ -1268,15 +1467,17 @@ function updateGame(dt) {
       h.y = 0;
       h.vy = 0;
       h.ultPhase = 1;
+      const fxCol = h.heroType === 'superman' ? '#38bdf8' : '#4ade80';
       SFX.smashUlt();
+      emitCoopFx('ult_land', h.x, h.y, h.z, h.facingAngle, h.heroType);
       game.shake = 1.25;
-      flashScreen('#4ade80', 0.45);
+      flashScreen(fxCol, 0.45);
       addCrater(h.x, h.z, 5.4);
-      addShockwave(h.x, h.z, 11.5, '#4ade80');
+      addShockwave(h.x, h.z, 11.5, fxCol);
       addShockwave(h.x, h.z, 8.2, '#fef08a');
-      spawnParticles(h.x, 0.5, h.z, '#4ade80', 34, 12);
+      spawnParticles(h.x, 0.5, h.z, fxCol, 34, 12);
       spawnParticles(h.x, 0.5, h.z, '#94a3b8', 22, 9);
-      addPopup(h.x, 4.0, h.z, 'RẦM!!!', '#4ade80', 40);
+      addPopup(h.x, 4.0, h.z, 'RẦM!!!', fxCol, 40);
 
       for (const e of game.enemies) {
         if (e.state === 'dead') continue;
@@ -1309,13 +1510,15 @@ function updateGame(dt) {
       h.state = 'heavy';
       h.stateTimer = 0.26;
       h.attackActive = false;
+      const fxCol = h.heroType === 'superman' ? '#38bdf8' : '#4ade80';
       SFX.heavyHit();
+      emitCoopFx('airslam', h.x, h.y, h.z, h.facingAngle, h.heroType);
       playVoice('airslam', false);
       game.shake = 0.8;
       addCrater(h.x, h.z, 3.6);
-      addShockwave(h.x, h.z, 5.8, '#4ade80');
+      addShockwave(h.x, h.z, 5.8, fxCol);
       spawnParticles(h.x, 0.4, h.z, '#94a3b8', 18, 8);
-      addPopup(h.x, 3.4, h.z, 'ĐẬP THIÊN THẠCH!', '#4ade80', 25);
+      addPopup(h.x, 3.4, h.z, 'ĐẬP THIÊN THẠCH!', fxCol, 25);
       for (const e of game.enemies) {
         if (e.state === 'dead') continue;
         const dx = e.x - h.x;
@@ -1788,6 +1991,7 @@ function updateCoopSync(dt) {
   // Double-down Game Over check in Co-op
   if (h.downed && remotePlayer && remotePlayer.downed && game.state === 'playing') {
     game.state = 'gameover';
+    sendCoopEnd('gameover');
     playVoice('gameover', true);
     showOverlay(
       'THẤT BẠI',
@@ -1811,7 +2015,11 @@ function updateCoopSync(dt) {
     while (diff < -Math.PI) diff += Math.PI * 2;
     r.facingAngle += diff * Math.min(1, dt * 14);
     r.animTime += dt;
-    r.stateTimer = 0.14;
+    if (r.stateTimer > 0) r.stateTimer = Math.max(0, r.stateTimer - dt);
+    if (r.laserTimer > 0) {
+      r.laserTimer = Math.max(0, r.laserTimer - dt);
+      r.state = 'heavy';
+    }
     animateHulk(r, dt);
 
     // Update Ally mini HUD bar
@@ -1853,6 +2061,8 @@ function updateCoopSync(dt) {
         q: game.spawnQueue.length,
         sc: game.score,
         cb: game.combo,
+        kl: game.kills,
+        mc: game.maxCombo,
         s: game.state,
         e: game.enemies.map((e) => ({
           id: e.netId,
@@ -1876,6 +2086,8 @@ function applyWorldSnapshot(snap) {
   game.waveIndex = snap.w;
   game.score = snap.sc;
   game.combo = snap.cb;
+  if (typeof snap.kl === 'number') game.kills = snap.kl;
+  if (typeof snap.mc === 'number') game.maxCombo = snap.mc;
   // Sync remaining spawn count for accurate HUD on Guest
   game.spawnQueue.length = snap.q || 0;
 
@@ -1895,11 +2107,20 @@ function applyWorldSnapshot(snap) {
     if (snap.w === 1) playVoice('wave2', true);
     else if (snap.w === 2) playVoice('wave3', true);
     else if (snap.w === 3) playVoice('boss', true);
+    else if (snap.w === 4) playVoice('wave5', true);
+    else if (snap.w === 5) playVoice('wave6', true);
     else playVoice('wave_endless', true);
   } else if (snap.s === 'victory' && game.state !== 'victory') {
     game.state = 'victory';
     playVoice('victory', true);
-    showOverlay('CHIẾN THẮNG!', 'HAI BỐ CON QUÁ ĐỈNH!', 'Hulk và Superman đã đập tan toàn bộ băng trộm bảo vệ thành phố!', true, 'CHƠI LẠI', false);
+    showOverlay(
+      'CHIẾN THẮNG VẺ VANG!',
+      'HAI BỐ CON QUÁ ĐỈNH!',
+      'Hulk và Superman đã đập tan toàn bộ <strong>6 đợt băng trộm</strong> cùng Song Trùm Bố Già Sắt! Thử sức tiếp ở Chế Độ Vô Tận nhé!',
+      true,
+      '🔄 CHƠI LẠI TỪ ĐẦU',
+      false
+    );
   }
 
   const seen = new Set();
@@ -2330,7 +2551,7 @@ function updateHUD() {
   btnTUlt.disabled = !rageReady;
   btnTUlt.classList.toggle('ready', rageReady);
 
-  waveBadge.textContent = `ĐỢT ${game.waveIndex + 1}`;
+  waveBadge.textContent = game.endless ? `VÔ TẬN #${game.waveIndex + 1}` : `ĐỢT ${game.waveIndex + 1}/${WAVES.length}`;
   const rem = game.spawnQueue.length + game.enemies.filter((e) => e.state !== 'dead').length;
   enemyCountEl.textContent = `${rem} tên trộm`;
   scoreText.textContent = `${game.score.toLocaleString('vi-VN')} Đ`;
@@ -2343,12 +2564,14 @@ function updateHUD() {
     comboBadge.classList.add('hidden');
   }
 
-  const boss = game.enemies.find((e) => e.type === 'boss' && e.state !== 'dead');
-  if (boss) {
+  const bosses = game.enemies.filter((e) => e.type === 'boss' && e.state !== 'dead');
+  if (bosses.length > 0) {
+    const totalHp = bosses.reduce((s, b) => s + b.hp, 0);
+    const totalMax = bosses.reduce((s, b) => s + b.maxHp, 0);
     bossBar.classList.remove('hidden');
-    bossNameEl.textContent = `🔥 ${boss.name}`;
-    bossHpText.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
-    bossHpFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+    bossNameEl.textContent = bosses.length > 1 ? `🔥 SONG TRÙM BỐ GIÀ SẮT (x${bosses.length})` : `🔥 ${bosses[0].name}`;
+    bossHpText.textContent = `${Math.ceil(totalHp)} / ${totalMax}`;
+    bossHpFill.style.width = `${Math.max(0, (totalHp / totalMax) * 100)}%`;
   } else {
     bossBar.classList.add('hidden');
   }

@@ -69,7 +69,7 @@ export class CoopManager {
 
     this.peer = new window.Peer({ debug: 0 });
     this.peer.on('open', () => {
-      const conn = this.peer.connect(`${PEER_PREFIX}${clean}`, { reliable: false });
+      const conn = this.peer.connect(`${PEER_PREFIX}${clean}`, { reliable: true });
       this._attachConn(conn);
     });
     this.peer.on('error', () => {
