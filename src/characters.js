@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const gltfLoader = new GLTFLoader();
 
@@ -356,7 +357,7 @@ function ensureSupermanGLTFLoaded(cb) {
   if (supermanLoadingStarted) return;
   supermanLoadingStarted = true;
   gltfLoader.load(
-    './superman_justice_league_heroes.glb',
+    './superman_textured_rigged.glb',
     (gltf) => {
       cachedSupermanGLTF = gltf;
       const subs = supermanGLTFSubscribers.splice(0, supermanGLTFSubscribers.length);
@@ -364,7 +365,7 @@ function ensureSupermanGLTFLoaded(cb) {
     },
     undefined,
     (err) => {
-      console.warn('Could not load ./superman_justice_league_heroes.glb:', err);
+      console.warn('Could not load ./superman_textured_rigged.glb:', err);
       supermanLoadingStarted = false;
     }
   );
@@ -414,20 +415,20 @@ export function createSupermanMesh() {
 
   // Dual Red Heat Vision Laser Beams (shoot straight along +Z in bodyPivot space!)
   const laserGroup = new THREE.Group();
-  laserGroup.position.set(0, 2.75, 0.38);
+  laserGroup.position.set(0, 2.95, 0.38);
   laserGroup.visible = false;
-  const laserGeo = new THREE.CylinderGeometry(0.065, 0.11, 9.2, 8);
+  const laserGeo = new THREE.CylinderGeometry(0.065, 0.11, 9.4, 8);
   laserGeo.rotateX(Math.PI / 2);
-  laserGeo.translate(0, 0, 4.6);
+  laserGeo.translate(0, 0, 4.7);
   const laserMat = new THREE.MeshBasicMaterial({
     color: '#ef4444',
     transparent: true,
     opacity: 0.92,
   });
   const coreMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-  const coreGeo = new THREE.CylinderGeometry(0.025, 0.04, 9.2, 6);
+  const coreGeo = new THREE.CylinderGeometry(0.025, 0.04, 9.4, 6);
   coreGeo.rotateX(Math.PI / 2);
-  coreGeo.translate(0, 0, 4.6);
+  coreGeo.translate(0, 0, 4.7);
   for (const ex of [-0.11, 0.11]) {
     const outer = new THREE.Mesh(laserGeo, laserMat);
     outer.position.x = ex;
@@ -475,28 +476,20 @@ export function createSupermanMesh() {
 
   ensureSupermanGLTFLoaded((gltf) => {
     if (handle.isGLB) return;
-    // Clone scene so both local and remote Superman instances work if ever needed
-    const model = gltf.scene.clone(true);
+    // Use SkeletonUtils.clone so SkinnedMesh skeleton stays intact for 2-player Co-op
+    const model = SkeletonUtils.clone(gltf.scene);
     model.position.set(0, 0, 0);
     model.rotation.set(0, 0, 0);
     model.scale.setScalar(1);
 
-    // Measure & normalize to heroic height (~3.4 units) grounded near road
-    const box = new THREE.Box3().setFromObject(model);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const targetHeight = 3.45;
-    const scale = size.y > 0.001 ? targetHeight / size.y : 0.18;
-    model.scale.setScalar(scale);
-
-    const scaledBox = new THREE.Box3().setFromObject(model);
-    const scaledCenter = new THREE.Vector3();
-    scaledBox.getCenter(scaledCenter);
-    model.position.x -= scaledCenter.x;
-    model.position.z -= scaledCenter.z;
-    model.position.y -= scaledBox.min.y;
-
     const glbMaterials = [];
+    const bones = {};
+
+    // Load recovered full-color 1024x1024 Superman texture (fixes Sketchfab truncated PNG inside GLB)
+    const supTex = new THREE.TextureLoader().load('./superman_tex.png');
+    supTex.flipY = false;
+    supTex.colorSpace = THREE.SRGBColorSpace;
+
     model.traverse((obj) => {
       if (obj.isMesh) {
         obj.castShadow = true;
@@ -506,14 +499,74 @@ export function createSupermanMesh() {
         for (let i = 0; i < mats.length; i++) {
           const mat = mats[i] ? mats[i].clone() : null;
           if (!mat) continue;
-          if (typeof mat.roughness === 'number') mat.roughness = Math.min(mat.roughness, 0.68);
+          mat.map = supTex;
+          mat.color.set('#ffffff');
+          mat.needsUpdate = true;
+          if (typeof mat.roughness === 'number') mat.roughness = Math.min(mat.roughness, 0.62);
           if (!mat.emissive) mat.emissive = new THREE.Color('#000000');
           if (Array.isArray(obj.material)) obj.material[i] = mat;
           else obj.material = mat;
           glbMaterials.push(mat);
         }
       }
+      if (obj.isBone || obj.name) {
+        const nm = (obj.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (nm.includes('basespine1')) bones.spine2 = obj;
+        else if (nm.includes('basespine')) bones.spine1 = obj;
+        else if (nm.includes('basehead')) bones.head = obj;
+        else if (nm.includes('baseleftarm')) bones.leftArm = obj;
+        else if (nm.includes('baseleftforearm')) bones.leftForeArm = obj;
+        else if (nm.includes('baserightarm')) bones.rightArm = obj;
+        else if (nm.includes('baserightforearm')) bones.rightForeArm = obj;
+        else if (nm.includes('baseleftupleg')) bones.leftUpLeg = obj;
+        else if (nm.includes('baseleftleg')) bones.leftLeg = obj;
+        else if (nm.includes('baserightupleg')) bones.rightUpLeg = obj;
+        else if (nm.includes('baserightleg')) bones.rightLeg = obj;
+        else if (nm.includes('basehips')) bones.hips = obj;
+        else if (nm.includes('basecapemid1')) bones.capeMid = obj;
+        else if (nm.includes('basecapeleft1')) bones.capeLeft = obj;
+        else if (nm.includes('basecaperight1')) bones.capeRight = obj;
+      }
     });
+
+    // Setup calm upright heroic idle pose (EmoteHandsOnHips — no T-pose and no leaning back!)
+    let mixer = null;
+    if (gltf.animations && gltf.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(model);
+      const idleClip =
+        gltf.animations.find((a) => a.name === 'EmoteHandsOnHips') ||
+        gltf.animations.find((a) => a.name === 'EmotePositive') ||
+        gltf.animations[0];
+      const action = mixer.clipAction(idleClip);
+      action.timeScale = 0.25;
+      action.play();
+      mixer.update(0.2);
+    }
+
+    // Update world & skeleton matrices BEFORE measuring so FBX 0.01 scale node is accounted for!
+    model.updateMatrixWorld(true);
+    model.traverse((obj) => {
+      if (obj.isSkinnedMesh && obj.skeleton) obj.skeleton.update();
+    });
+
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const targetHeight = 3.55;
+    // Account for Sketchfab FBX 0.01cm->m scale node (size.y ~ 0.0203 -> scale ~ 175)
+    const scale = size.y > 0.0001 ? targetHeight / size.y : 175;
+    model.scale.setScalar(scale);
+
+    model.updateMatrixWorld(true);
+    model.traverse((obj) => {
+      if (obj.isSkinnedMesh && obj.skeleton) obj.skeleton.update();
+    });
+    const scaledBox = new THREE.Box3().setFromObject(model);
+    const scaledCenter = new THREE.Vector3();
+    scaledBox.getCenter(scaledCenter);
+    model.position.x -= scaledCenter.x;
+    model.position.z -= scaledCenter.z;
+    model.position.y -= scaledBox.min.y;
 
     const glbWrapper = new THREE.Group();
     glbWrapper.add(model);
@@ -521,9 +574,11 @@ export function createSupermanMesh() {
     bodyPivot.add(glbWrapper);
 
     // Align laser origin cleanly at eye height
-    laserGroup.position.set(0, targetHeight * 0.82, 0.35);
+    laserGroup.position.set(0, targetHeight * 0.87, 0.32);
 
     handle.isGLB = true;
+    handle.mixer = mixer;
+    handle.bones = bones;
     handle.glbRoot = glbWrapper;
     handle.materials = glbMaterials;
   });
@@ -531,7 +586,7 @@ export function createSupermanMesh() {
   return handle;
 }
 
-// Preload Superman GLB in background so switching heroes is instant
+// Preload rigged Superman GLB in background so switching heroes is instant
 ensureSupermanGLTFLoaded(() => {});
 
 // ==================== ARTICULATED 3D ROBBERS ====================

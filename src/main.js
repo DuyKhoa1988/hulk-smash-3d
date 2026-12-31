@@ -2002,33 +2002,100 @@ function animateHulk(h, dt = 0.016) {
   }
   m.bodyPivot.rotation.x = 0;
 
-  // --- SUPERMAN GLB HERO (Hover, Supersonic Flight, Heat Vision Laser, Sonic Slam!) ---
+  // --- SUPERMAN RIGGED GLB HERO (AnimationMixer + Char-Space Punches, Flowing Cape & Heat Vision!) ---
   if (m.heroType === 'superman') {
-    const hover = 0.28 + Math.sin(game.time * 4.5 + h.x) * 0.14;
+    const hover = h.state === 'walk' ? 0.24 + Math.sin(game.time * 6) * 0.09 : 0.08 + Math.sin(game.time * 4) * 0.05;
     m.bodyPivot.position.y = h.y + hover;
     if (m.laserGroup) {
       m.laserGroup.visible = h.state === 'heavy';
       if (h.state === 'heavy') {
-        m.laserGroup.scale.set(1 + Math.sin(game.time * 40) * 0.15, 1 + Math.sin(game.time * 40) * 0.15, 1);
+        const pulse = 1 + Math.sin(game.time * 40) * 0.16;
+        m.laserGroup.scale.set(pulse, pulse, 1);
       }
     }
-    const targetVisual = m.glbRoot || m.fallbackGroup;
-    if (targetVisual) {
-      targetVisual.rotation.set(0, 0, 0);
+
+    if (m.isGLB && m.glbRoot) {
+      if (m.mixer) m.mixer.update(dt);
+      m.glbRoot.position.y = 0;
+      m.glbRoot.rotation.set(0, 0, 0);
+      m.root.updateMatrixWorld(true);
+
+      const b = m.bones || {};
+      // Subtle heroic cape flutter trailing behind Superman's back!
+      const capeWave = -(Math.sin(game.time * 7) * 0.08 + (h.state === 'walk' ? 0.28 : 0.04));
+      rotateBoneCharSpace(b.capeMid, m.glbRoot, capeWave, 0, 0);
+      rotateBoneCharSpace(b.capeLeft, m.glbRoot, capeWave * 0.9, 0, 0.06);
+      rotateBoneCharSpace(b.capeRight, m.glbRoot, capeWave * 0.9, 0, -0.06);
+
       if (h.state === 'walk') {
-        targetVisual.rotation.x = 0.28; // heroic flight lean forward!
+        // Classic Superman forward flight hover!
+        m.glbRoot.rotation.x = 0.22;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -0.35 + walk * 0.35, 0, 0);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.45, 0, 0); // heroic right fist leading flight!
+        rotateBoneCharSpace(b.leftUpLeg, m.glbRoot, -walk * 0.38, 0, 0);
+        rotateBoneCharSpace(b.rightUpLeg, m.glbRoot, walk * 0.38, 0, 0);
       } else if (h.state === 'punch') {
-        const p = Math.max(0, Math.min(1, 1 - h.stateTimer / (h.comboStep === 3 ? 0.38 : 0.28)));
-        const swing = Math.sin(p * Math.PI);
-        targetVisual.rotation.x = (h.comboStep === 3 ? -0.22 : 0.42) * swing;
-        targetVisual.rotation.y = (h.comboStep === 1 ? -0.35 : 0.35) * swing;
+        const maxT = h.comboStep === 3 ? 0.38 : 0.28;
+        const p = Math.max(0, Math.min(1, 1 - h.stateTimer / maxT));
+        let swing = 1;
+        if (p < 0.2) swing = p / 0.2;
+        else if (p > 0.72) swing = Math.max(0, (1 - p) / 0.28);
+
+        if (h.comboStep === 1) {
+          m.glbRoot.rotation.y = -0.34 * swing;
+          m.glbRoot.rotation.x = 0.14 * swing;
+          m.root.updateMatrixWorld(true);
+          rotateBoneCharSpace(b.spine2, m.glbRoot, 0.18 * swing, -0.45 * swing, 0);
+          rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.75 * swing, -0.2 * swing, 0);
+          rotateBoneCharSpace(b.rightArm, m.glbRoot, -0.85 * swing, -0.3 * swing, 0);
+        } else if (h.comboStep === 2) {
+          m.glbRoot.rotation.y = 0.34 * swing;
+          m.glbRoot.rotation.x = 0.14 * swing;
+          m.root.updateMatrixWorld(true);
+          rotateBoneCharSpace(b.spine2, m.glbRoot, 0.18 * swing, 0.45 * swing, 0);
+          rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.78 * swing, 0.2 * swing, 0);
+          rotateBoneCharSpace(b.leftArm, m.glbRoot, -0.85 * swing, 0.3 * swing, 0);
+        } else {
+          // Combo 3: Supersonic Uppercut!
+          m.glbRoot.rotation.x = -0.18 * swing;
+          m.glbRoot.rotation.y = 0.42 * swing;
+          m.root.updateMatrixWorld(true);
+          rotateBoneCharSpace(b.spine2, m.glbRoot, -0.28 * swing, 0.5 * swing, 0);
+          rotateBoneCharSpace(b.rightArm, m.glbRoot, -2.5 * swing, 0.18 * swing, 0.15 * swing);
+          rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.4 * swing, -0.15 * swing, 0);
+        }
       } else if (h.state === 'heavy') {
-        targetVisual.rotation.x = 0.12;
+        // Heat Vision heroic laser stance!
+        m.glbRoot.rotation.x = 0.1;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.spine2, m.glbRoot, 0.12, 0, 0);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, 0.25, 0, -0.35);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, 0.25, 0, 0.35);
       } else if (h.state === 'ult' || h.state === 'airslam') {
-        targetVisual.rotation.x = h.y < 1.25 ? 0.55 : -0.28;
+        const down = h.y < 1.25;
+        m.glbRoot.rotation.x = down ? 0.45 : -0.18;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, down ? -1.1 : -2.6, 0, 0);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, down ? -1.1 : -2.6, 0, 0);
+      } else if (h.state === 'block') {
+        m.glbRoot.rotation.x = 0.08;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.leftArm, m.glbRoot, -1.35, 0.65, 0.2);
+        rotateBoneCharSpace(b.rightArm, m.glbRoot, -1.35, -0.65, -0.2);
+        rotateBoneCharSpace(b.leftForeArm, m.glbRoot, -0.8, 0, 0);
+        rotateBoneCharSpace(b.rightForeArm, m.glbRoot, -0.8, 0, 0);
       } else if (h.state === 'hurt') {
-        targetVisual.rotation.x = -0.32;
+        m.glbRoot.rotation.x = -0.26;
+        m.root.updateMatrixWorld(true);
+        rotateBoneCharSpace(b.spine2, m.glbRoot, -0.24, 0, 0);
       }
+      return;
+    }
+
+    // Fallback box while GLB downloads
+    if (m.fallbackGroup) {
+      m.fallbackGroup.rotation.set(h.state === 'walk' ? 0.25 : 0, 0, 0);
     }
     return;
   }
